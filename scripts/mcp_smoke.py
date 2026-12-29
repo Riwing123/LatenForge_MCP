@@ -11,7 +11,8 @@ async def run():
     env={'PHOTOCORE_PORT':os.getenv('PHOTOCORE_PORT','7926'),'PHOTOCORE_AUTO_UI':'0'}
     async with stdio_client(StdioServerParameters(command=sys.executable,args=['mcp_bridge.py'],env=env)) as (r,w):
         async with ClientSession(r,w) as s:
-            await s.initialize()
+            init=await s.initialize()
+            assert 'open_in_codex' in init.instructions and 'codexPanel' in init.instructions
             names=[t.name for t in (await s.list_tools()).tools]
             assert {'pc_design','pc_field','pc_compute','pc_contexts','pc_next_event','pc_finish_event','pc_apply_event','pc_canvas','pc_connect','pc_link','pc_progress'}<=set(names)
             print(names)
@@ -28,6 +29,7 @@ async def run():
             assert not p.is_error and p.content[0].type=='image'
             info=await s.call_tool('pc_get',{'doc':doc['id'],'compact':True})
             data=info.structured_content or json.loads(info.content[0].text)
+            assert 'codexPanel' not in data  # This client explicitly requested quiet mode.
             assert data['rev']==doc['rev'] and 'strokeCount' in data['mask'] and 'state' not in data
             for source,fmt in [('mask','PNG'),('current','JPEG')]:
                 small=await s.call_tool('pc_view',{'doc':doc['id'],'rect':[12,12,128,96],'preview_edge':64,'source':source})

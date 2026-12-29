@@ -2,8 +2,10 @@
 
 这里提供可组合的修图工具。根据用户、原片和当前工程选择操作，预设和自动定位都可跳过。程序没有固定的修图顺序。
 
-- 默认工作台按需启动。用 `pc_link(path)` 打开本地照片，或用 `pc_docs` 查已有文档。看图、试调、编辑、导出会自动同步到界面，照常调用工具即可，无需额外汇报、打开浏览器或轮询。仅在工具之外的长任务中可选用 `pc_progress`。批量静默运行可设置 `PHOTOCORE_AUTO_UI=0`。
-- 手动启动可用 `.\Start-PhotoCore.cmd --no-browser`。查询 `.\pc.cmd doctor` 和 `.\pc.cmd docs` 可了解服务、计算设备和当前文档。链接 `http://127.0.0.1:7926/?doc=<文档ID>` 可直接打开指定照片。
+- 用 Latent Forge 修图时，默认在当前 Codex 对话右侧打开 WebUI。通过 `pc_link(path)`、`pc_open(source_id)` 或 `pc_get(doc, compact=True)` 选定照片后，首次看图或编辑前，将结果的 `codexPanel` 对象直接作为参数调用宿主工具 `mcp__codex_app__open_in_codex`。使用 Python SDK 或 CLI 时也要执行这一步。参数形如 `{"placement":"right","target":{"type":"browser","url":"http://127.0.0.1:7926/?doc=<文档ID>"}}`，使用实际返回的 URL。
+- 已打开对应面板时复用。同一任务切换照片由「跟随 Codex」处理，不为每次操作新开标签，不强制切换用户固定的照片。看图、试调、编辑和导出自动同步，无需轮询。工具之外的长任务可选用 `pc_progress`。
+- 仅查询文档或诊断、用户要求静默或未返回 `codexPanel` 时不打开面板。批量静默运行可设置 `PHOTOCORE_AUTO_UI=0`。宿主工具不可用时，给出 `codexPanel.target.url` 并继续工作，禁止自动启动外部浏览器。
+- 工作台按需启动。手动运行 `.\Start-PhotoCore.cmd` 仅启动服务。`.\pc.cmd doctor` 和 `.\pc.cmd docs` 可查询服务、计算设备和当前文档。
 - Python 接口在 [photocore.py](photocore.py)。工程的 `.venv\Scripts\python.exe` 已安装 NumPy。使用 `Studio().get(doc)` 读取版本和现有面板。修改以 `rev` 为基准，`head` 标识历史节点。用户接管或出现版本冲突时，保留用户的新状态。
 - 用 `s.view(doc, rect=[x,y,w,h], format='png')` 读取全分辨率局部。预览可附加 `patch={'warp': plan}` 或 `patch={'values': values}`，不写历史。几何坐标以正向画布全尺寸像素为准。SDK 的 `s.landmarks` 默认返回像素坐标，MCP 的 `pc_landmarks` 和 HQ-SAM 提示点使用归一化坐标。
 - 长路径可通过 `pc_edit` 的 `{"op":"strokes","file":"…"}` 一次提交本机 .path 或 JSON 笔触数组。用 `{"op":"stroke","index":0,"stroke":{"opacity":0.6}}` 只更新一笔。只查版本和笔数可用 `pc_get(doc,compact=True)`。只看局部效果可给 `pc_view` 同时传 `rect` 和 `preview_edge=512`，绘制时仍使用原尺寸坐标。

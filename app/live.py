@@ -4,9 +4,7 @@ import logging
 import os
 import re
 import secrets
-import threading
 import time
-import webbrowser
 from collections import OrderedDict
 from contextlib import contextmanager
 from dataclasses import dataclass,field
@@ -45,7 +43,6 @@ class Progress(BaseModel):
 @dataclass
 class Viewer:
     queue:asyncio.Queue=field(default_factory=lambda:asyncio.Queue(maxsize=64))
-    connected:float=0
     doc:str=''
     follow:bool=False
     visible:bool=False
@@ -61,27 +58,29 @@ class Viewer:
 
 
 class Live:
-    def __init__(self,port,*,opener=None,clock=time.monotonic):
+    def __init__(self,port,*,clock=time.monotonic):
         self.url=f'http://127.0.0.1:{port}/'
-        self.opener=opener or webbrowser.open
         self.clock=clock
         self.enabled=os.getenv('PHOTOCORE_AUTO_UI','1')!='0'
-        self.launch=port==7926 or opener is not None
         self.clients={}
         self.latest=OrderedDict()
         self.frames=OrderedDict()
         self.pending=None
-        self.next_launch=0
-        self.launch_timer=None
         self.seq=0
 
+    def with_panel(self,request,document):
+        """Give the host arguments for open_in_codex without opening an OS browser."""
+        doc=document['meta']['id']
+        if not request.state.live or not DOC.fullmatch(doc):return document
+        panel=dict(placement='right',target=dict(type='browser',url=self.url+'?doc='+doc))
+        return dict(codexPanel=panel,**document)
+
     def attach(self,ws):
-        client=self.clients[ws]=Viewer(connected=self.clock())
+        client=self.clients[ws]=Viewer()
         return client
 
     def detach(self,ws):
         self.clients.pop(ws,None)
-        if not self.clients:self.next_launch=0
 
     def watch(self,client,msg):
         if not isinstance(msg,dict) or msg.get('event')!='watch':return
@@ -95,30 +94,14 @@ class Live:
         if self.pending:
             target,until=self.pending
             self.pending=None
-            if self.launch_timer:
-                self.launch_timer.cancel()
-                self.launch_timer=None
-            event=self._snapshot(target)
             if client.follow and until>self.clock() and target and target!=doc:
+                event=self._snapshot(target)
                 client.send(dict(event or {'event':'activity','doc':target},focus=True))
                 return
         if changed:
             for target in ([doc,''] if doc else ['']):
                 event=self._snapshot(target)
                 if event:client.send(event)
-
-    def _open(self,doc):
-        def launch():
-            try:self.opener(self.url+('?doc='+doc if doc else ''))
-            except Exception:log.warning('Could not open the studio browser',exc_info=True)
-        try:threading.Thread(target=launch,daemon=True,name='studio-browser').start()
-        except RuntimeError:log.warning('Could not start browser thread')
-
-    def _launch_pending(self):
-        self.launch_timer=None
-        if self.pending and self.clock()>=self.next_launch:
-            self.next_launch=self.clock()+15
-            self._open(self.pending[0])
 
     def _snapshot(self,doc):
         slot=self.latest.get(doc,{})
@@ -148,14 +131,8 @@ class Live:
         if focus:
             ready=[v for v in clients if v.watched]
             if not ready:
+                # Codex may still be opening its panel. Replay the latest focus on subscribe.
                 self.pending=(doc,self.clock()+30)
-                # Give connecting clients time to subscribe. Legacy pages that
-                # never send a watch event cannot display a live task.
-                connecting=any(self.clock()-v.connected<2 for v in clients)
-                if self.launch and not self.launch_timer and self.clock()>=self.next_launch:
-                    if connecting:
-                        self.launch_timer=asyncio.get_running_loop().call_later(2,self._launch_pending)
-                    else:self._launch_pending()
             elif doc and not any(v.doc==doc for v in ready):
                 target=max((v for v in ready if v.follow),key=lambda v:(v.visible,v.watched),default=None)
         for client in clients:

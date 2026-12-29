@@ -1,5 +1,5 @@
 import asyncio
-import threading
+import webbrowser
 from types import SimpleNamespace
 import pytest
 from app.live import Live,Progress
@@ -19,30 +19,47 @@ def watch(hub,doc,visible=True,follow=True):
     return viewer.queue
 
 
-def test_launch_never_blocks_and_fast_results_replay(monkeypatch):
+def test_no_external_browser_and_fast_results_replay(monkeypatch):
     monkeypatch.delenv('PHOTOCORE_AUTO_UI',raising=False)
-    called=threading.Event()
-    release=threading.Event()
     launches=[]
-    def open_page(url):
-        launches.append(url)
-        called.set()
-        release.wait(timeout=4)
+    monkeypatch.setattr(webbrowser,'open',launches.append)
     now=[12.]
-    live=Live(7926,opener=open_page,clock=lambda:now[0])
+    live=Live(7926,clock=lambda:now[0])
     with live.track(req(False),A,'edit'):pass
+    assert live.pending is None
+    with live.track(req(),A,'segment'):pass
+    with live.track(req(),B,'view'):pass
+    event=watch(live,A).get_nowait()
+    assert event['doc']==B and event['focus'] and event['operation']['status']=='done'
+    live.detach(A)
+    now[0]+=20
+    live.report(C,Progress(title='next photo'))
+    assert watch(live,C).get_nowait()['stage']['title']=='next photo'
     assert not launches
-    try:
-        with live.track(req(),A,'segment'):
-            assert called.wait(1)
-            assert not release.is_set()
-        with live.track(req(),B,'view'):pass
-        assert launches==['http://127.0.0.1:7926/?doc='+A]
-        event=watch(live,A).get_nowait()
-        assert event['doc']==B and event['focus'] and event['operation']['status']=='done'
-    finally:release.set()
-    now[0]+=12
     assert watch(live,B).empty()
+
+
+def test_panel_arguments_only_for_interactive_agents():
+    live=Live(7927)
+    doc={'meta':{'id':A,'name':'test.jpg'},'rev':1}
+    assert live.with_panel(req(),doc)=={**doc,'codexPanel':{
+        'placement':'right','target':{'type':'browser','url':'http://127.0.0.1:7927/?doc='+A}}}
+    assert 'codexPanel' not in doc and 'codexPanel' not in doc['meta']
+    assert live.with_panel(req(False),doc) is doc
+    assert 'codexPanel' not in live.with_panel(req(),{'meta':{'id':A+'&other=1'}})
+    assert live.pending is None
+
+
+def test_launcher_requires_explicit_browser_opt_in(monkeypatch):
+    from scripts import launch
+    launches=[]
+    monkeypatch.setattr(launch,'ensure_studio',lambda:None)
+    monkeypatch.setattr(webbrowser,'open',launches.append)
+    launch.main([])
+    launch.main(['--no-browser'])
+    assert not launches
+    launch.main(['--browser'])
+    assert launches==['http://127.0.0.1:7926/']
 
 
 def test_no_focus_steal_and_only_one_follower():

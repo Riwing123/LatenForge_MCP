@@ -121,6 +121,34 @@ def test_panel_does_not_invalidate_pixels(d):
     assert d2['visual']==d['visual'] and d2['head']==d['head'] and d2['rev']==d['rev'] and d2['panelRev']==d['panelRev']+1
     d3=cmd(d2,patch={'points':[dict(x=55,y=55,r=30,dx=12)]})
     assert d3['visual']!=d2['visual']
+def test_codex_panel_for_link_catalog_and_existing_doc(tmp_path,monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import server
+    import mcp_bridge as bridge
+    photo=tmp_path/'sample.tif'
+    tifffile.imwrite(photo,np.zeros((64,64,3),dtype='uint8'),photometric='rgb')
+    monkeypatch.setattr(server.live,'enabled',True)
+    with TestClient(server.app,base_url=server.live.url,headers={'X-Agent':server.APIKEY}) as client:
+        def request(path,body=None):
+            response=client.get('/api/'+path) if body is None else client.post('/api/'+path,json=body)
+            response.raise_for_status()
+            return response.json()
+        monkeypatch.setattr(bridge.s,'request',request)
+        linked=bridge.pc_link(str(photo))
+        doc=linked['id']
+        panel={'placement':'right','target':{'type':'browser','url':server.live.url+'?doc='+doc}}
+        assert linked['codexPanel']==panel
+        bridge.s.index(tmp_path)
+        source=bridge.pc_catalog(folder=str(tmp_path))['items'][0]
+        assert bridge.pc_open(source['id'])['codexPanel']==panel
+        for compact in (False,True):
+            assert bridge.pc_get(doc,compact)['codexPanel']==panel
+        assert all('codexPanel' not in row for row in bridge.pc_docs())
+        client.headers['X-PC-Auto-UI']='0'
+        assert 'codexPanel' not in bridge.pc_get(doc)
+        assert 'codexPanel' not in bridge.pc_link(str(photo))
+        assert 'codexPanel' not in bridge.pc_open(source['id'])
+
 def test_catalog_and_stale(d):
     from app import library
     folder=sandbox/'Samples'

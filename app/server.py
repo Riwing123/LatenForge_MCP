@@ -114,22 +114,22 @@ async def select_source(key:str,request:Request):
     d=await run_in_threadpool(library.select,key)
     request.state.imported=d['meta']['id']
     await push({'event':'library'})
-    return d
+    return live.with_panel(request,d)
 @app.get('/api/doctor')
 def diag():
     return dict(project=str(PROJECT),compute=compute.status(),inference=inference.status(),develop=darktable.diagnostic,pid=os.getpid(),libraw=rawpy.libraw_version,darktable=darktable.EXE.exists(),
         models={p.name:p.stat().st_size for p in vision.MODELS.iterdir() if p.suffix in ['.task','.tflite','.onnx']})
 @app.get('/api/doc/{doc}')
-def read(doc:str,compact:bool=False):
+def read(doc:str,request:Request,compact:bool=False):
     d=get(doc)
-    if not compact:return d
+    if not compact:return live.with_panel(request,d)
     def summary(mask):
         return dict(label=mask['label'],asset=mask['asset'],invert=mask['invert'],
                     feather=mask['feather'],strokeCount=len(mask['strokes']))
-    return {**{key:d[key] for key in ('rev','head','paused','panelRev')},
+    return live.with_panel(request,{**{key:d[key] for key in ('rev','head','paused','panelRev')},
             'meta':{key:d['meta'][key] for key in ('id','name','w','h')},
             'mask':summary(d['state']['mask']),
-            'layers':[dict(name=layer['name'],mask=summary(layer['mask'])) for layer in d['state']['layers']]}
+            'layers':[dict(name=layer['name'],mask=summary(layer['mask'])) for layer in d['state']['layers']]})
 @app.get('/api/history/{doc}')
 def hist(doc:str):return history(doc)
 @app.get('/api/thumb/{doc}')
@@ -203,7 +203,7 @@ async def link(body:dict,request:Request):
     new=add(meta)
     request.state.imported=new
     await push({'event':'library'})
-    return get(new)
+    return live.with_panel(request,get(new))
 @app.post('/api/field')
 def field(request:Request,file:UploadFile,width:int,height:int):
     if request.state.actor!='agent':raise HTTPException(403)

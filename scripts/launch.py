@@ -1,5 +1,5 @@
 """Start the default studio on demand. Imports stay silent for stdio MCP."""
-import sys,os,subprocess,time,webbrowser,json,http.client
+import argparse,sys,os,subprocess,time,json,http.client
 from pathlib import Path
 from photocore import Studio
 root=Path(__file__).resolve().parents[1]
@@ -43,7 +43,17 @@ def ensure_studio(*,from_client=False):
         if Path(Studio(7926).request('doctor')['project']).resolve()!=root/'data/Studio.pcore':
             raise RuntimeError('A different studio is using port 7926.')
 
-if __name__=='__main__':
+def main(argv=None):
+    parser=argparse.ArgumentParser(description='Start the local studio without opening a browser.')
+    mode=parser.add_mutually_exclusive_group()
+    mode.add_argument('--browser',action='store_true',help='Open the system browser once on manual startup.')
+    mode.add_argument('--no-browser',action='store_true',help='Start without opening a browser (default).')
+    args=parser.parse_args(argv)
     ensure_studio()
-    print('http://127.0.0.1:7926/')
-    if '--no-browser' not in sys.argv:webbrowser.open('http://127.0.0.1:7926/')
+    url='http://127.0.0.1:7926/'
+    print(url)
+    if args.browser:
+        import webbrowser
+        webbrowser.open(url)
+
+if __name__=='__main__':main()

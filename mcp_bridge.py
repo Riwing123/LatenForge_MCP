@@ -4,8 +4,22 @@ from mcp.server.mcpserver import MCPServer
 from mcp.types import ImageContent
 from photocore import Studio
 
-m=MCPServer('PhotoCore',instructions='Use pc_docs then pc_get. Write with base=rev. Use full-document pixel coordinates for strokes, normalized points for HQ-SAM. Do not overwrite a paused project.')
+m=MCPServer('PhotoCore',instructions=(
+    'For an interactive Latent Forge photo edit in Codex, use pc_link, pc_open or pc_get for the selected photo. '
+    'Before previewing or editing, call the host tool open_in_codex with the returned codexPanel object as its arguments '
+    'to show the WebUI in the current thread on the right. Reuse the panel for the task. '
+    'Skip this for metadata queries, quiet runs, or if codexPanel is absent. Never launch an external browser automatically. '
+    'If the host tool is unavailable, share the local URL and continue. '
+    'Use pc_docs then pc_get for existing documents. Write with base=rev. Use full-document pixel coordinates for strokes, '
+    'normalized points for HQ-SAM. Do not overwrite a paused project.'
+))
 s=Studio()
+
+def _opened(document):
+    meta=document['meta']
+    if 'codexPanel' not in document:return meta
+    return dict(codexPanel=document['codexPanel'],**meta)
+
 @m.tool()
 def pc_connect(thread:str)->dict:
     """Opt in to queue notifications on a specified Codex thread UUID. Empty string disconnects."""
@@ -48,14 +62,14 @@ def pc_catalog(query:str='',folder:str='',offset:int=0,limit:int=24)->dict:
     return s.catalog(q=query,folder=folder,offset=offset,limit=limit)
 @m.tool()
 def pc_open(source_id:str)->dict:
-    """Open a local catalog entry as an editable document or reuse its existing version."""
-    return s.open_source(source_id)['meta']
+    """Open or reuse a catalog photo. For interactive edits pass codexPanel to open_in_codex once."""
+    return _opened(s.open_source(source_id))
 @m.tool()
 def pc_link(path:str)->dict:
-    """Open a local photo by path without indexing its directory. Reuses existing edits."""
+    """Open a local photo without indexing its directory. Reuses edits. Pass codexPanel to open_in_codex once for interactive edits."""
     from pathlib import Path
     if path.startswith(('\\\\','//')) or not Path(path).is_file():raise ValueError('本地图片路径无效')
-    return s.link(path)['meta']
+    return _opened(s.link(path))
 @m.tool()
 def pc_progress(doc:str,title:str,status:str='running',completed:int|None=None,total:int|None=None)->dict:
     """Optional stage during long external work. Tools already update the UI. Use running/done/failed/cancelled and optional actual counts."""
@@ -67,7 +81,7 @@ def pc_landmarks(doc:str,kind:str='face')->list:
     return s.request('landmarks/'+doc+'?kind='+kind)
 @m.tool()
 def pc_get(doc:str,compact:bool=False)->dict:
-    """Latest editable state. compact=true returns revision, locks, dimensions and mask counts without path coordinates."""
+    """Latest editable state. Use codexPanel with open_in_codex when starting an interactive edit. compact=true omits paths but keeps revision, locks, dimensions and mask counts."""
     return s.get(doc,compact)
 @m.tool(structured_output=False)
 def pc_view(doc:str,source:str='current',rect:list[int]|None=None,edge:int=1280,head:int|None=None,patch:dict|None=None,preview_edge:int|None=None)->list[ImageContent]:

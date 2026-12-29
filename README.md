@@ -54,9 +54,9 @@ On Windows x64, install Python 3.12 with the `py` launcher, Node.js 22.12+ or 24
 
 On the first run, the setup script downloads dependencies, darktable, and model weights, then builds the native library and web editor. For CUDA inference, add `-Cuda` to the first command.
 
-Open the [local editor](http://127.0.0.1:7926/) and import a photo. Use **EN / 中** in the top bar to switch languages. Once your exports finish, run `.\Stop-PhotoCore.ps1` to stop the service.
+The launcher starts the service silently. Open the [local editor](http://127.0.0.1:7926/) yourself, or run `.\Start-PhotoCore.cmd --browser` to open your system browser. Use **EN / 中** in the top bar to switch languages. Once your exports finish, run `.\Stop-PhotoCore.ps1` to stop the service.
 
-You can also give a photo directly to Codex. When Codex uses Latent Forge to work on it, the editor opens automatically and shows current operations and temporary previews. Toggle **Follow Codex** beside the prompt to stay on the current photo. [Live editing and quiet mode](docs/bridge.md#live-editing)
+When editing a photo in the Codex desktop app, the agent opens the WebUI in the current chat’s **right panel** by default. You can watch operations and temporary previews there. Turn off **Follow Codex** beside the prompt to stay on the current photo. [Live editing and quiet mode](docs/bridge.md#live-editing)
 
 ## Try the interactive panel
 
