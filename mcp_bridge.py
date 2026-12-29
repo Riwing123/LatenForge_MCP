@@ -11,7 +11,8 @@ m=MCPServer('PhotoCore',instructions=(
     'Skip this for metadata queries, quiet runs, or if codexPanel is absent. Never launch an external browser automatically. '
     'If the host tool is unavailable, share the local URL and continue. '
     'Use pc_docs then pc_get for existing documents. Write with base=rev. Use full-document pixel coordinates for strokes, '
-    'normalized points for HQ-SAM. Do not overwrite a paused project.'
+    'normalized points for HQ-SAM. Do not overwrite a paused project. Choose tools freely, keep the original photo as the base, '
+    'use ImageGen only for reference or local composites, and never deliver a fully generated image even after reimporting or retouching it.'
 ))
 s=Studio()
 

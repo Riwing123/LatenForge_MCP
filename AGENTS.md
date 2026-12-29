@@ -2,6 +2,7 @@
 
 这里提供可组合的修图工具。根据用户、原片和当前工程选择操作，预设和自动定位都可跳过。程序没有固定的修图顺序。
 
+- 成片须以原片为基础，ImageGen 仅用于参考或局部合成，整幅生成图即使回填工程或微调后也不得交付。
 - 用 Latent Forge 修图时，默认在当前 Codex 对话右侧打开 WebUI。通过 `pc_link(path)`、`pc_open(source_id)` 或 `pc_get(doc, compact=True)` 选定照片后，首次看图或编辑前，将结果的 `codexPanel` 对象直接作为参数调用宿主工具 `mcp__codex_app__open_in_codex`。使用 Python SDK 或 CLI 时也要执行这一步。参数形如 `{"placement":"right","target":{"type":"browser","url":"http://127.0.0.1:7926/?doc=<文档ID>"}}`，使用实际返回的 URL。
 - 已打开对应面板时复用。同一任务切换照片由「跟随 Codex」处理，不为每次操作新开标签，不强制切换用户固定的照片。看图、试调、编辑和导出自动同步，无需轮询。工具之外的长任务可选用 `pc_progress`。
 - 仅查询文档或诊断、用户要求静默或未返回 `codexPanel` 时不打开面板。批量静默运行可设置 `PHOTOCORE_AUTO_UI=0`。宿主工具不可用时，给出 `codexPanel.target.url` 并继续工作，禁止自动启动外部浏览器。
