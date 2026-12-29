@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="186" height="26" viewBox="0 0 186 26" role="img" aria-label="GPU · OpenCL · CUDA">
+  <title>GPU · OpenCL · CUDA</title>
+  <path fill="#46474c" d="M0 0h51v26H0z"/><path fill="#386d94" d="M51 0h135v26H51z"/>
+  <g fill="#fff" font-family="Segoe UI,Arial,Microsoft YaHei,sans-serif" text-anchor="middle" font-size="13" letter-spacing="0">
+    <text x="25.5" y="18" font-weight="500">GPU</text>
+    <text x="118.5" y="18" font-weight="700">OpenCL · CUDA</text>
+  </g>
+</svg>

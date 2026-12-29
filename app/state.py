@@ -1,0 +1,221 @@
+"""Immutable revision graph. One durable head per photograph; compare-and-swap on every write."""
+import contextlib,sqlite3,json,time,re,hashlib
+from xml.etree import ElementTree as ET
+from pydantic import BaseModel,ConfigDict,Field,model_validator
+from typing import Literal
+from .media import PROJECT,blob
+from . import warp as motion
+DB=PROJECT/'project.sqlite'
+DEFAULT_PANEL="""## 影调
+<Slider label="曝光" bind="tone.ev" min="-3" max="3" step="0.05" unit="EV" />
+<Slider label="对比度" bind="tone.contrast" />
+<Slider label="高光" bind="tone.highlights" />
+<Slider label="阴影" bind="tone.shadows" />
+## 色彩
+<Slider label="色温" bind="tone.temp" />
+<Slider label="色调" bind="tone.tint" />
+<Slider label="饱和度" bind="tone.sat" />
+## 质感
+<Slider label="褪色" bind="tone.fade" min="0" />
+<Slider label="暗角" bind="tone.vignette" min="0" />"""
+class Base(BaseModel):
+    model_config=ConfigDict(extra='forbid',allow_inf_nan=False)
+class Tone(Base):
+    ev:float=0
+    contrast:float=0
+    highlights:float=0
+    shadows:float=0
+    sat:float=0
+    temp:float=0
+    tint:float=0
+    fade:float=0
+    vignette:float=0
+    localEV:float=0
+    localSat:float=0
+    @model_validator(mode='after')
+    def bounds(self):
+        for k,x in self.model_dump().items():
+            if abs(x)>(5 if k in ('ev','localEV') else 100):raise ValueError('参数超出范围 '+k)
+        return self
+class Point(Base):
+    x:float
+    y:float
+    dx:float=0
+    dy:float=0
+    r:float=200
+    name:str=Field('控制点',max_length=64)
+class Stroke(Base):
+    mode:Literal['add','subtract']='add'
+    kind:Literal['brush','path','polygon']='brush'
+    radius:float=Field(40,gt=0,le=4000)
+    points:list[tuple[float,float]]=Field(default_factory=list,max_length=20000)
+    path:str=Field('',max_length=60000)
+    opacity:float=Field(1,ge=0,le=1)
+class Mask(Base):
+    asset:str|None=None
+    label:str=Field('空白',max_length=64)
+    strokes:list[Stroke]=Field(default_factory=list,max_length=500)
+    invert:bool=False
+    feather:float=Field(0,ge=0,le=200)
+class Layer(Base):
+    name:str=Field(max_length=72)
+    enabled:bool=True
+    opacity:float=Field(1,ge=0,le=1)
+    mode:Literal['normal','screen','multiply']='normal'
+    rgb:str|None=None
+    color:str=Field('#ffffff',pattern=r'^#[0-9a-fA-F]{6}$')
+    mask:Mask
+class Look(Base):
+    asset:str
+    name:str=Field(max_length=96)
+    strength:float=Field(1,ge=0,le=1)
+class State(Base):
+    warp:motion.Warp|None=None
+    look:Look|None=None
+    tone:Tone=Tone()
+    mask:Mask=Mask()
+    points:list[Point]=Field(default_factory=list,max_length=128)
+    layers:list[Layer]=Field(default_factory=list,max_length=40)
+    panelKey:str=''
+    panel:str=Field(DEFAULT_PANEL,max_length=24000)
+    master:str
+    dt:list[dict]=[]
+    xmp:str|None=None
+    protection:dict|None=None
+    custom:dict|None=None
+def parse_panel(text,custom=None,plan=None):
+    blocks=[]
+    for line in text.splitlines():
+        s=line.strip()
+        if not s:continue
+        if s.startswith('#'):blocks.append({'type':'heading','label':s.lstrip('# ')});continue
+        if not s.startswith('<'):blocks.append({'type':'note','label':s});continue
+        if not s.endswith('/>') or '<!' in s or '<?' in s:raise ValueError('面板组件须独占一行并闭合')
+        node=ET.fromstring(s)
+        if node.tag not in ('Slider','PointEditor','MaskEditor','CompareView','CropView','Histogram','Reset','WarpEditor','WarpDifference'):raise ValueError('未注册组件 '+node.tag)
+        if len(node) or set(node.attrib)-{'label','bind','min','max','step','unit'}:raise ValueError('未知组件属性')
+        b=dict(node.attrib,type=node.tag)
+        if node.tag=='Slider':
+            k=b.get('bind','')
+            channel=next((c for c in (plan or {}).get('controls',[]) if k=='warp.'+c['id']),None)
+            if not channel and not re.fullmatch(r'points\.[0-9]{1,3}\.(?:dx|dy|r)',k) and k not in ['tone.'+x for x in Tone.model_fields]+['mask.feather']+['custom.'+x for x in (custom or {}).get('params',{})]:
+                raise ValueError('未绑定参数 '+k)
+            if channel:
+                for attr in ('min','max','step','label','unit'):b.setdefault(attr,channel[attr])
+            for attr,val in [('min',-100),('max',100),('step',1)]:
+                b[attr]=float(b.get(attr,val))
+                if not abs(b[attr])<=1.e6:raise ValueError('参数无效')
+            if b['min']>=b['max'] or b['step']<=0:raise ValueError('数轴范围无效')
+        blocks.append(b)
+    if len(blocks)>100:raise ValueError('面板过大')
+    return blocks
+def validate(s,d):
+    obj=State.model_validate(s)
+    motion.validate(obj.warp,d)
+    parse_panel(obj.panel,obj.custom,obj.warp.model_dump() if obj.warp else None)
+    for p in obj.points:
+        if not (0<=p.x<d['w'] and 0<=p.y<d['h'] and 1<=p.r<=2*max(d['w'],d['h']) and max(abs(p.dx),abs(p.dy))<=p.r):
+            raise ValueError('控制点超出画面或位移大于半径')
+    for key in [obj.master,obj.mask.asset]+[l.mask.asset for l in obj.layers]+[l.rgb for l in obj.layers]:
+        if key and not blob(key).is_file():raise ValueError('缺失素材')
+    if obj.look:
+        from .media import array,np
+        lut=array(obj.look.asset)
+        if lut.ndim!=4 or lut.dtype!=np.float32 or lut.shape!=(lut.shape[0],)*3+(3,) or not 2<=lut.shape[0]<=65:
+            raise ValueError('无效 LUT')
+    for m in [obj.mask]+[l.mask for l in obj.layers]:
+        for stroke in m.strokes:
+            if stroke.kind=='path':
+                from .pixels import vector
+                vector(stroke.path,1,1)
+            elif not stroke.points or any(abs(x)>1000000 or abs(y)>1000000 for x,y in stroke.points):raise ValueError('笔触无效')
+    return obj.model_dump(mode='json')
+def dump(d):return json.dumps(d,separators=(',',':'),ensure_ascii=False,allow_nan=False)
+class Conflict(ValueError):pass
+@contextlib.contextmanager
+def db(write=False):
+    c=sqlite3.connect(DB,timeout=15)
+    c.row_factory=sqlite3.Row
+    try:
+        c.execute('BEGIN IMMEDIATE' if write else 'BEGIN')
+        yield c
+        c.commit()
+    finally:c.close()
+with db(True) as c:
+    c.executescript("""
+    CREATE TABLE IF NOT EXISTS docs(id TEXT PRIMARY KEY, metadata TEXT, head INTEGER, rev INTEGER, redo TEXT, paused INTEGER);
+    CREATE TABLE IF NOT EXISTS revisions(id INTEGER PRIMARY KEY, doc TEXT, parent INTEGER, at REAL, author TEXT, title TEXT, state TEXT);
+    CREATE INDEX IF NOT EXISTS rev_doc ON revisions(doc,id DESC);
+    CREATE TABLE IF NOT EXISTS panels(doc TEXT PRIMARY KEY, scope TEXT, seq INTEGER, content TEXT);
+    CREATE TABLE IF NOT EXISTS contexts(client TEXT PRIMARY KEY, at REAL, data TEXT);
+    CREATE TABLE IF NOT EXISTS inbox(id TEXT PRIMARY KEY, doc TEXT, kind TEXT, at REAL, updated REAL,
+        status TEXT, data TEXT, receipt TEXT, lease TEXT, expires REAL);
+    CREATE INDEX IF NOT EXISTS pending ON inbox(kind,status,at);
+    CREATE TABLE IF NOT EXISTS requests(doc TEXT, request TEXT, fingerprint TEXT, PRIMARY KEY(doc,request));
+    """)
+def add(meta):
+    doc=meta['id']
+    with db(True) as c:
+        if not c.execute('SELECT id FROM docs WHERE id=?',(doc,)).fetchone():
+            state=State(master=meta['master'],xmp=meta.get('xmp')).model_dump()
+            head=c.execute('INSERT INTO revisions(doc,parent,at,author,title,state) VALUES(?,?,?,?,?,?)',
+                (doc,None,time.time(),'local','导入原片',dump(state))).lastrowid
+            c.execute('INSERT INTO docs VALUES(?,?,?,0,?,0)',(doc,dump(meta),head,'[]'))
+    return doc
+def catalog():
+    with db() as c:
+        return [dict(json.loads(row[0]),rev=row[1]) for row in c.execute('SELECT metadata,rev FROM docs ORDER BY rowid')]
+def get(doc,rev_id=None):
+    with db() as c:
+        r=c.execute('SELECT * FROM docs WHERE id=?',(doc,)).fetchone()
+        if not r: raise ValueError('找不到照片')
+        head=rev_id or r['head']
+        row=c.execute('SELECT * FROM revisions WHERE doc=? AND id=?',(doc,head)).fetchone()
+        if not row:raise ValueError('找不到编辑版本')
+        state=json.loads(row['state'])
+        visual=hashlib.sha256(dump({k:v for k,v in state.items() if k not in ('panel','dt','xmp','panelKey')}).encode()).hexdigest()[:24]
+        out=dict(visual=visual,meta=json.loads(r['metadata']),head=head,rev=r['rev'],paused=bool(r['paused']),
+                    undo=bool(row['parent']),redo=r['redo']!='[]',state=state,ui=parse_panel(state['panel'],state['custom'],state.get('warp')))
+        from .bridge import attach
+        return attach(c,out)
+def history(doc):
+    with db() as c:
+        return [dict(x) for x in c.execute('SELECT id,parent,at,author,title FROM revisions WHERE doc=? ORDER BY id DESC',(doc,))]
+def commit(doc,base,actor,title,s,act='edit',target=None,request='',fingerprint='',event=None):
+    with db(True) as c:
+        row=c.execute('SELECT * FROM docs WHERE id=?',(doc,)).fetchone()
+        if not row: raise ValueError('照片不存在')
+        if request:
+            old=c.execute('SELECT fingerprint FROM requests WHERE doc=? AND request=?',(doc,request)).fetchone()
+            if old:
+                if old[0]!=fingerprint: raise Conflict('重复请求 ID 内容不同')
+                return
+        if row['rev']!=base:raise Conflict('已有更新，请重新读取工程')
+        if row['paused'] and actor!='user':raise Conflict('用户已暂停 Agent 写入')
+        if event is not None:
+            # Check ownership, user cancellation and the original base inside the pixel transaction.
+            if actor!='agent' or not event.get('lease'):raise Conflict('Agent lease required')
+            changed=c.execute("""UPDATE inbox SET status='done',updated=?,receipt=?,lease='',expires=0
+                WHERE doc=? AND id=? AND kind='edit' AND status='running' AND lease=? AND expires>?
+                AND json_extract(data,'$.rev')=?""",(time.time(),event.get('receipt','')[:360],
+                doc,event['id'],event['lease'],time.time(),base))
+            if not changed.rowcount:raise Conflict('Request closed, expired or stale')
+        head,redo,paused=row['head'],json.loads(row['redo']),row['paused']
+        if act=='pause':paused=int(not paused)
+        elif act=='undo':
+            prev=c.execute('SELECT parent FROM revisions WHERE id=?',(head,)).fetchone()[0]
+            if prev is None:raise ValueError('没有可撤销的操作')
+            redo.append(head);head=prev
+        elif act=='redo':
+            if not redo:raise ValueError('没有可重做的操作')
+            head=redo.pop()
+        elif act=='goto':
+            if not c.execute('SELECT id FROM revisions WHERE doc=? AND id=?',(doc,target)).fetchone():raise ValueError('历史版本不存在')
+            head=target;redo=[]
+        else:
+            checked=validate(s,json.loads(row['metadata']))
+            head=c.execute('INSERT INTO revisions(doc,parent,at,author,title,state) VALUES(?,?,?,?,?,?)',
+                           (doc,head,time.time(),actor,title[:80],dump(checked))).lastrowid
+            redo=[]
+        c.execute('UPDATE docs SET head=?,rev=rev+1,redo=?,paused=? WHERE id=?',(head,dump(redo),paused,doc))
+        if request:c.execute('INSERT INTO requests VALUES(?,?,?)',(doc,request,fingerprint))

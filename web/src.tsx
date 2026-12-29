@@ -1,0 +1,367 @@
+import React,{useState,useEffect,useRef,useCallback} from 'react'
+import {createRoot} from 'react-dom/client'
+
+import './studio.css'
+import {InteractiveCanvas,Scene} from './InteractiveCanvas'
+import {Bridge,readField,updateFields,scenesFor} from './Bridge'
+import {lang,tr,setLanguage} from './i18n'
+import {Aperture,SlidersHorizontal,Brush,ScanFace,Layers3,History,Camera,Undo2,Redo2,Download,ImagePlus,Pause,Play,ChevronLeft,ChevronRight,Sparkles,RefreshCcw,Lock,Unlock,Plus,Minus,Hand,X as XIcon,Eye,EyeOff,Trash2,Check,ChevronDown,ChevronUp,ArrowUp,ArrowDown,Sun,Focus,PenLine,Blend,RotateCcw,Clapperboard,Scan,MousePointer2,Image as Picture,SwitchCamera,Clock3,ArrowRight,Expand,Move,Settings2,Palette,Grid2X2,BrainCircuit} from 'lucide-react'
+import {Act,api,Doc,Meta,Point,Tool,tools,toneLabels,neutral,presets,hasMask} from './api'
+import {Library} from './Library'
+import {Canvas,Prompts} from './Canvas'
+const icons=[SlidersHorizontal,Brush,ScanFace,Layers3,Aperture,History]
+import {Sl} from './Slider'
+import {WarpEditor,Compute,Region,Warp} from './Warp'
+function Histogram({values:v,meta}:{values:number[],meta:Meta}){
+ const max=Math.max(...v,1)
+ const info=meta.info
+ const path=v.map((n,i)=>i*2+','+(61-59*Math.sqrt(n/max))).join(' ')
+ return <div className="hist">
+   <div className="histTitle"><span>{tr("明度分布")}</span><span>{info.camera||'RGB'} · sRGB</span></div>
+   <svg viewBox="0 0 254 63" preserveAspectRatio="none" role="img" aria-label={tr("当前照片的明度分布")}>
+   {[64,127,190].map(i=><path key={i} d={'M'+i+' 0v63'} stroke="#333" strokeDasharray="2 4"/>)}
+   {v.length>0&&<><polygon points={'0,62 '+path+' 254,62'} fill="#ff7045" opacity=".18"/><polyline points={path} fill="none" stroke="#ff7045" strokeWidth="1.1"/></>}
+   </svg>
+   <div className="exif"><span>{info.iso?'ISO '+info.iso:'ISO —'}</span><span>{info.aperture?'ƒ/'+info.aperture:'ƒ/—'}</span>
+    <span>{info.shutter?(info.shutter<1?'1/'+Math.round(1/info.shutter):info.shutter)+' s':'— s'}</span><span>{info.focal||'—'} mm</span></div></div>
+}
+function Presets({doc,apply}:{doc:Doc,apply:(p:object,n:string)=>void}){
+ const [urls,set]=useState<string[]>([])
+ useEffect(()=>{let ok=true;const all:string[]=[]
+   async function load(){
+     for(const [label,t] of presets){
+       const blob=await api('view/'+doc.meta.id,{head:doc.head,edge:240,patch:{tone:{...neutral,...t}}},true)
+       if(!ok)return
+       all.push(URL.createObjectURL(blob));set([...all])
+     }
+   }load().catch(()=>{});return()=>{ok=false;all.forEach(x=>URL.revokeObjectURL(x))}
+ },[doc.head,doc.meta.id])
+ return <><h3>{tr("影调预设")}</h3><div className="looks">{presets.map(([name,t],i)=><button key={name} onClick={()=>apply({tone:{...neutral,...t}},name)}>
+  <div>{urls[i]&&<img src={urls[i]} alt=""/>}</div>{tr(name)}</button>)}</div></>
+}
+function App(){
+ const [,redraw]=useState(0)
+ const [preset,pickPreset]=useState(''),[delegate,delegateTo]=useState(false)
+ const deferred=useRef<Doc|null>(null),[pins,togglePins]=useState(true)
+ const cube=useRef<HTMLInputElement>(null)
+ const [library,showLibrary]=useState(false)
+ const [docs,setDocs]=useState<Meta[]>([]),[doc,D]=useState<Doc|null>(null),[err,E]=useState(''),[online,N]=useState(false)
+ const [tool,Q]=useState<Tool>('调色'),[tab,A]=useState('智能'),[mode,M]=useState<any>('pan'),[size,F]=useState(75)
+ const [prompts,G]=useState<Prompts>([]),[overlay,O]=useState(false),[selected,I]=useState(0),[focus,J]=useState(0)
+ const [vectors,showVectors]=useState(false),[warpDiff,showWarpDiff]=useState(false),[region,focusRegion]=useState<Region|null>(null)
+ const [diff,Y]=useState(false),[compare,C]=useState(false),[zoom,B]=useState(0),[hist,H]=useState<number[]>([])
+ const [history,L]=useState<any[]>([]),[exp,X]=useState(false),[job,W]=useState(''),[agent,R]=useState(''),[color,K]=useState('#d4e1eb')
+ const [preview,V]=useState<any>({}),pr=useRef<any>({}),timer=useRef<any>(0),[note,T]=useState(''),[download,Z]=useState<any>(null)
+ const [category,categoryTo]=useState('脸型')
+ const [dtEV,DE]=useState(0),[people,PE]=useState(1),[person,PI]=useState(0)
+ const active=useRef<Doc|null>(null),file=useRef<HTMLInputElement>(null),patch=useRef<HTMLInputElement>(null),writing=useRef(false)
+ const clear=()=>{pr.current={};V({});clearTimeout(timer.current)}
+ const setDoc=(d:Doc)=>{
+  const old=active.current
+  if(old?.meta.id===d.meta.id&&(old.rev>d.rev||(old.rev===d.rev&&old.panelRev>d.panelRev)))return
+  if(old?.meta.id===d.meta.id&&old.visual===d.visual&&old.panelRev<d.panelRev&&Object.keys(pr.current).length){
+    deferred.current=d;return
+  }
+  if(old?.meta.id!==d.meta.id){
+   deferred.current=null;pickPreset('');togglePins(true);showVectors(false);showWarpDiff(false);focusRegion(null);C(false);Y(false);G([]);I(0);O(false);J(0);B(0);H([]);PI(0);PE(1);Z(null);R('');DE(0);T('')
+   localStorage.setItem('photocore.doc',d.meta.id)
+   const url=new URL(location.href)
+   if(url.searchParams.has('doc') && url.searchParams.get('doc')!==d.meta.id){
+    url.searchParams.set('doc',d.meta.id)
+    window.history.replaceState(null,'',url)
+   }
+  }
+  const editing=Object.keys(pr.current).length>0&&old?.meta.id===d.meta.id
+  if(editing&&old?.visual!==d.visual)E('照片已在另一端更新，未提交的预览已取消')
+  if(!editing)deferred.current=null
+  active.current=d;D(d)
+  if(!editing||old?.visual!==d.visual)clear()
+ }
+ async function list(initial=false){
+  const rows=await api('docs');setDocs(rows)
+  if((initial||!active.current)&&rows.length){
+    const target=new URLSearchParams(location.search).get('doc')
+    const last=localStorage.getItem('photocore.doc')
+    await open(rows.find((r:Meta)=>r.id===target)?.id||rows.find((r:Meta)=>r.id===last)?.id||rows[0].id)
+  }
+ }
+ const requested=useRef('')
+ async function open(id:string){
+  requested.current=id
+  try{const d=await api('doc/'+id);if(requested.current===id)setDoc(d)}catch(e:any){E(e.message)}
+ }
+ useEffect(()=>{
+   list(true).catch(e=>E(e.message))
+   let alive=true,retry:any,ws:WebSocket
+   function connect(){
+    ws=new WebSocket('ws://'+location.host+'/events')
+    ws.onopen=()=>{N(true);const d=active.current;if(d)open(d.meta.id);window.dispatchEvent(new Event("pc-inbox"))}
+    ws.onclose=()=>{N(false);if(alive)retry=setTimeout(async()=>{
+      try{await fetch('/',{cache:'no-store'})}catch{}
+      if(alive)connect()
+    },1600)}
+    ws.onmessage=e=>{
+      const m=JSON.parse(e.data)
+      if(m.event==='library')list().catch(e=>E(e.message))
+      if(active.current?.meta.id!==m.doc)return
+      if(m.event==='inbox')window.dispatchEvent(new Event('pc-inbox'))
+      if(m.event==='panel')open(m.doc)
+      if(m.event==='doc'&&m.rev>active.current!.rev&&(m.actor==='agent'||!writing.current)){
+        open(m.doc)
+        if(m.actor==='agent'&&(m.op==='ui'||m.op==='custom'||m.op==='design'))T('智能面板已更新')
+      }
+      if(m.event==='job')R(m.title)
+    }
+   }
+   connect();return()=>{alive=false;clearTimeout(retry);ws.close()}
+ },[])
+ useEffect(()=>{if(tool==='历史'&&doc)api('history/'+doc.meta.id).then(L).catch(e=>E(e.message))},[tool,doc?.rev,doc?.meta.id])
+ useEffect(()=>{if(note){const t=setTimeout(()=>T(''),3500);return()=>clearTimeout(t)}},[note])
+ const act:Act=async(op,title,extra={})=>{
+   const d=active.current;if(!d||writing.current)return
+   writing.current=true;W(title);E('')
+   try{
+    const out=await api('change/'+d.meta.id,{op,title,base:d.rev,request:crypto.randomUUID(),...extra})
+    if(active.current?.meta.id===d.meta.id){
+      setDoc(out)
+      if(op==='segment'||op==='stroke'||op==='refine'||op==='matte')O(true)
+      if(op==='clear_mask'){G([]);O(false)}
+    }
+   }catch(e:any){E(e.message);clear();if(active.current?.meta.id===d.meta.id)await open(d.meta.id)}
+   finally{writing.current=false;W('')}
+ }
+ function go(tool:Tool){flush();showVectors(false);showWarpDiff(false);Q(tool);M(tool==='蒙版'?'hq':tool==='修形'?'warp':'pan');O(tool==='蒙版');C(false);Y(false)}
+ function edit(patch:any,title:string){return act('edit',title,{patch})}
+ function draft(key:string,item:any,label:string){
+    if(writing.current)return
+    pr.current={...pr.current,[key]:item};V(pr.current);clearTimeout(timer.current);timer.current=setTimeout(()=>flush(label),600)
+ }
+ function cancelScene(){clear();if(deferred.current)setDoc(deferred.current)}
+ function flush(title='调整参数'){
+   if(!Object.keys(pr.current).length||writing.current)return
+   const v=pr.current;pr.current={};clearTimeout(timer.current);edit(v,title)
+ }
+ async function upload(files:FileList|null,asPatch=false){
+   if(!files?.length)return
+   const current=active.current
+   try{
+    for(const f of Array.from(files)){
+     W('导入 '+f.name);const body=new FormData();body.append('file',f)
+     const r=await api('upload?patch='+asPatch,body)
+     if(asPatch&&current&&current===active.current){
+       const {w,h}=current.meta
+       await act('patch','局部素材 · '+f.name,{asset:r.asset,rect:[0,0,w,h]})
+     }else if(!asPatch){setDoc(r);await list()}
+    }
+   }catch(e:any){E(e.message)}finally{W('');if(file.current)file.current.value='';if(patch.current)patch.current.value=''}
+ }
+ async function output(format:string){
+   if(!doc)return
+   X(false);W('正在导出');Z(null)
+   try{const result=await api('export/'+doc.meta.id,{format,head:doc.head});if(active.current?.meta.id===doc.meta.id)Z(result)}catch(e:any){E(e.message)}finally{W('')}
+ }
+ const index=docs.findIndex(i=>i.id===doc?.meta.id)
+ function cycle(dir:number){if(!job&&docs.length)open(docs[(index+dir+docs.length)%docs.length].id)}
+ useEffect(()=>{
+    const key=(e:KeyboardEvent)=>{
+      if(library)return
+      if(e.key==='Escape'){X(false);E('');Z(null);C(false)}
+      if(e.defaultPrevented||(e.target as Element)?.closest('.pc-scene'))return
+      if(['INPUT','TEXTAREA','SELECT'].includes((e.target as HTMLElement)?.tagName))return
+      if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();if(!job)act(e.shiftKey?'redo':'undo','切换版本')}
+      if(e.key==='ArrowRight')cycle(1)
+      if(e.key==='ArrowLeft')cycle(-1)
+      if(e.key==='\\')C(!compare)
+    }
+    window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key)
+ })
+ const head=<header><div className="logo"><img src="/assets/aperture.svg" alt=""/><h1>Latent Forge</h1></div>
+  <div className="source"><span>{tr(doc?.meta.name||'工作室')}</span><span>{doc?.meta.raw?'RAW':doc?.meta.name.split('.').pop()?.toUpperCase()}</span></div>
+  <div className="stamp"><i className={online?'online':''}/>{tr(!online?'离线':job||agent||(doc?.paused?'已接管':doc?tr('已保存 · V')+doc.rev:'已连接'))}</div>
+  <div className="headBtns">
+   <button className="language" title={tr(lang==='zh'?'English':'简体中文')} onClick={()=>{setLanguage(lang==='zh'?'en':'zh');redraw(x=>x+1)}}>{tr(lang==='zh'?'EN':'中')}</button>
+   <Compute/>
+   <button disabled={!doc?.undo||!!job} onClick={()=>act('undo','撤销')} title={tr("撤销 (Ctrl Z)")}><Undo2/></button>
+   <button disabled={!doc?.redo||!!job} onClick={()=>act('redo','重做')} title={tr("重做 (Ctrl Shift Z)")}><Redo2/></button>
+   <button title={tr(doc?.paused?'恢复 Agent 写入':'暂停 Agent 写入并接管')} className="take" disabled={!doc||!!job} onClick={()=>act('pause','接管')} >{doc?.paused?<Play/>:<Pause/>}<span>{tr(doc?.paused?'恢复':'接管')}</span></button>
+   <button title={tr("导入照片")} disabled={!!job} onClick={()=>file.current?.click()}><ImagePlus/><span>{tr("导入")}</span></button>
+   <button className="primary" disabled={!doc||!!job} onClick={()=>X(!exp)}><Download/>{tr("导出")}</button>
+  </div>
+  <input ref={file} type="file" multiple hidden accept=".arw,.cr2,.dng,.cr3,.nef,.jpg,.jpeg,.tiff,.tif,.webp,.png,.raf,.orf" onChange={e=>upload(e.target.files)}/>
+  <input ref={patch} hidden type="file" accept="image/jpeg,image/png,image/tiff" onChange={e=>upload(e.target.files,true)}/>
+ </header>
+ const notices=<>{library&&<Library choose={d=>{showLibrary(false);setDoc(d);list()}} close={()=>showLibrary(false)} upload={()=>file.current?.click()}/>}{exp&&<><div className="backdrop" onClick={()=>X(false)}/><div className="menu">
+   <h3>{tr("导出当前版本")}</h3>{[['jpg','JPEG','分享用 · sRGB'],['png','PNG','RGB 16 位'],['tif','TIFF','16 位 · 嵌入 ICC'],['cutout','透明抠图','PNG · 当前选区'],['alpha','蒙版','灰度 PNG 16 位']].map(([k,n,t])=><button key={k} onClick={()=>output(k)}>{tr(n)}<small>{tr(t)}</small></button>)}
+  </div></>}
+  {(err||note||download)&&<div className="toast" role="status">{tr(err||note)||(download&&<a href={'/api/files/'+encodeURIComponent(download.name)} download title={download.path}>{tr("已保存 ")}{download.name}{tr(" · 下载副本")}</a>)}<button title={tr("关闭提示")} onClick={()=>{E('');T('');Z(null)}}><XIcon/></button></div>}</>
+ if(!doc)return <>{head}<div className="empty"><img width="52" src="/assets/aperture.svg" alt="Latent Forge"/><h2>{tr("打开照片开始编辑")}</h2><p>{tr("支持 JPEG、TIFF、PNG 与相机 RAW")}</p><button className="primary" disabled={!!job} onClick={()=>file.current?.click()}>{tr(job||'从本机导入')}</button><button onClick={()=>showLibrary(true)}>{tr("本地图库")}</button></div>{notices}</>
+ const {meta,state:s}=doc,tone={...s.tone,...preview.tone},mask={...s.mask,...preview.mask},pts:Point[]=preview.points||s.points,point=pts[selected],layers=preview.layers||s.layers
+ const plan:Warp|undefined=preview.warp||s.warp
+ const countPins=s.points.length+(plan?.controls.reduce((count,c)=>count+c.pulls.length,0)||0)
+ const countLayers=s.layers.length+1
+ const warpDifference=()=>{showWarpDiff(!warpDiff);C(false);Y(false)}
+ const editor=plan?<WarpEditor plan={plan} save={(p,label)=>edit({warp:p},label)} change={(p,label)=>draft('warp',p,label)}
+   finish={flush} vectors={vectors} show={showVectors} difference={warpDiff} compare={warpDifference} focus={r=>{focusRegion(r);C(false)}}/>:null
+ function param(k:string,label?:string,min=-100,max=100,step=1,unit=''){
+   const [which,prop,axis]=k.split('.')
+   if(which==='warp'&&plan){
+     const control=plan.controls.find(c=>c.id===prop)
+     if(!control)return null
+     return <Sl label={label||control.label} value={control.value} {...{min,max,step,unit}}
+       change={value=>draft('warp',{...plan,enabled:true,controls:plan.controls.map(c=>c===control?{...c,value}:c)},control.label)} finish={()=>flush(control.label)}/>
+   }
+   if(which==='points'){
+     const index=Number(prop),p=pts[index],a=axis as 'dx'|'dy'|'r'
+     if(!p)return <button className="block" onClick={()=>go('修形')}><Move/>{tr("添加控制点 ")}{index+1}</button>
+     const lo=a==='r'?Math.max(1,Math.ceil(Math.max(Math.abs(p.dx),Math.abs(p.dy)))):-Math.floor(p.r)
+     const hi=a==='r'?Math.max(1600,p.r):Math.floor(p.r)
+     const title=label||p.name
+     return <Sl label={title} value={p[a]} min={Math.min(p[a],Math.max(lo,min))} max={Math.max(p[a]+.01,Math.min(hi,max))} unit={unit||'px'} step={step} change={v=>draft('points',pts.map((q,i)=>i===index?{...q,[a]:v}:q),title)} finish={()=>flush(title)}/>
+   }
+   const src=which==='tone'?tone:which==='mask'?mask:{...s.custom?.params,...preview.params}
+   const l=label||toneLabels[prop]||(k==='mask.feather'?'羽化':prop)
+   return <Sl label={l} value={src[prop]} {...{min,max,step,unit}} change={v=>draft(which==='custom'?'params':which,{...src,[prop]:v},l)} finish={()=>flush(l)}/>
+ }
+ const look=preview.look??s.look
+ const filmPanel=<><h3>{tr("胶片模拟")}</h3>
+   <div className="options grid2">{[['negative','暖调负片'],['chrome','冷调反转'],['silver','黑白银盐'],['','移除 LUT']].map(([kind,name])=><button key={kind} className={look?.name===name?'selected':''} onClick={()=>act('film',name,{kind})}>{tr(name)}</button>)}</div>
+   <button className="block" onClick={()=>cube.current?.click()}><ImagePlus/>{tr("载入 .cube")}</button>
+   <input ref={cube} type="file" hidden accept=".cube" onChange={async e=>{
+      const f=e.target.files?.[0];if(!f)return
+      e.target.value=''
+      const form=new FormData();form.append('file',f)
+      try{const result=await api('cube',form);if(active.current===doc)edit({look:result},'导入 LUT')}catch(e:any){E(e.message)}
+   }}/>
+   {look&&<><p className="help">{tr(look.name)}</p><Sl label={tr("胶片强度")} value={Math.round(look.strength*100)} min={0} max={100} unit="%" change={v=>draft('look',{...look,strength:v/100},'胶片强度')} finish={()=>flush('胶片强度')}/></>}
+ </>
+ const scenes=scenesFor(doc)
+ const interactive=(scene:Scene,scale=1)=><InteractiveCanvas scene={scene} key={meta.id+':'+scene.id}
+   width={meta.w} height={meta.h} scale={scale} overlay={!!scene.overlay} lang={lang}
+   read={key=>readField(doc,preview,key)} change={patch=>{
+     if(writing.current||active.current?.visual!==doc.visual)return
+     clearTimeout(timer.current);pr.current=updateFields(doc,pr.current,patch);V(pr.current)
+   }} finish={()=>flush(scene.label[lang])} cancel={cancelScene}/>
+ const controls=doc.ui.map((b,i)=>{
+   let node
+   switch(b.type){
+    case 'WarpEditor':node=editor;break
+    case 'WarpDifference':node=plan?<button className="block" onClick={warpDifference}><Blend/>{tr(warpDiff?'关闭差异':b.label||'方案差异')}</button>:null;break
+    case 'heading':node=<h3>{tr(b.label)}</h3>;break
+    case 'note':node=<details className="hint"><summary>{tr('说明')}</summary>{tr(b.label)}</details>;break
+    case 'Slider':node=param(b.bind,b.label,b.min,b.max,b.step,b.unit);break
+    case 'CompareView':node=<button className="block" onClick={()=>C(!compare)}><Blend/>{tr(b.label||'对比原片')}</button>;break
+    case 'CropView':node=<button className="block" onClick={()=>B(zoom+1)}><Scan/>{tr(b.label||'原尺寸观察')}</button>;break
+    case 'MaskEditor':node=<button className="block" onClick={()=>go('蒙版')}><Brush/>{tr(b.label||'编辑蒙版')}</button>;break
+    case 'PointEditor':node=<button className="block" onClick={()=>{go('修形');J(focus+1)}}><Move/>{tr(b.label||'编辑控制点')}</button>;break
+    case 'Reset':node=<button className="block" onClick={()=>edit({tone:neutral},'还原影调')}>{tr("还原影调")}</button>;break
+    case 'Histogram':node=<Histogram meta={meta} values={hist}/>;break
+   }
+   return <React.Fragment key={b.type+'-'+(b.bind||b.label||'')+'-'+i}>{node}</React.Fragment>
+ })
+ const panel=<>
+ {tool==='调色'&&<>
+   <div className="tabs">{['智能','专业','预设'].map(t=><button className={tab===t?'selected':''} key={t} onClick={()=>A(t)}>{tr(t)}</button>)}</div>
+   {tab==='预设'?<>{filmPanel}<Presets doc={doc} apply={edit}/></>:<>
+    {tab!=='智能'&&<Histogram values={hist} meta={meta}/>}
+    <div className="sectionTitle"><strong>{tab==='智能'?<><Sparkles/>{tr("智能面板")}</>:<><Settings2/>{tr("基础调色")}</>}</strong>
+    <button title={tr("重置影调")} onClick={()=>edit({tone:neutral},'重置影调')}><RotateCcw/></button></div>
+    {tab==='智能'?<>
+     {scenes.filter(v=>!v.overlay).map(v=>interactive(v))}
+     {scenes.some(v=>v.overlay)&&<button className="block" onClick={()=>togglePins(!pins)}>{pins?<Eye/>:<EyeOff/>}{tr('画布锚点')}</button>}
+     {controls}</>:<>{Object.keys(neutral).map(k=><React.Fragment key={k}>{['ev','localEV'].includes(k)?param('tone.'+k,undefined,-3,3,.05,'EV'):param('tone.'+k,undefined,['fade','vignette'].includes(k)?0:-100)}</React.Fragment>)}</>}
+    </>}
+ </>}
+ {tool==='蒙版'&&<>
+   <h2>{tr("选区与蒙版")}</h2>
+   <div className="line"><span>{tr(mask.label)} · {mask.strokes.length}{tr(" 笔")}</span><button onClick={()=>O(!overlay)} title={tr("显示选区")}>{overlay?<Eye/>:<EyeOff/>}{tr("叠加")}</button></div>
+   <h3>{tr("HQ-SAM 点选")}</h3>
+   <div className="options">{[['hq','加入点'],['exclude','排除点'],['pan','平移']].map(([k,n])=><button className={mode===k?'selected':''} key={k} onClick={()=>M(k)}>{tr(n)}</button>)}</div>
+   <div className="line"><button disabled={!prompts.length} onClick={()=>G(prompts.slice(0,-1))}><Undo2/>{tr("撤点")}</button><button className="soft" disabled={!prompts.length} onClick={()=>act('segment','HQ-SAM',{kind:'hq',points:prompts})}>{tr("生成选区 · ")}{prompts.length}</button></div>
+   <h3>{tr("人像分区")}</h3>
+   <div className="options grid3">{[['person','人物'],['hair','头发'],['face','脸部'],['clothes','服饰'],['body','皮肤'],['accessories','配饰']].map(([k,n])=><button key={k} onClick={()=>act('segment',n,{kind:k})}>{tr(n)}</button>)}</div>
+   <h3>{tr("手工修正")}</h3>
+   <div className="options"><button className={mode==='add'?'selected':''} onClick={()=>M('add')}><Plus/>{tr("补选")}</button><button className={mode==='subtract'?'selected':''} onClick={()=>M('subtract')}><Minus/>{tr("擦除")}</button></div>
+   <Sl label={tr("画笔半径")} value={size} min={2} max={400} unit="px" change={F}/>
+   {param('mask.feather','羽化',0,100,1,'px')}
+   <div className="options"><button className={mask.invert?'selected':''} onClick={()=>edit({mask:{invert:!mask.invert}},'反选')}>{tr("反选")}</button><button disabled={!hasMask(mask)} onClick={()=>act('refine','导向滤波')}>{tr("优化边缘")}</button><button onClick={()=>act('clear_mask','清空选区')}>{tr("清空")}</button></div>
+   <button className="block" disabled={!hasMask(mask)} onClick={()=>act('matte','ViTMatte 边缘细化')}><Sparkles/>{tr("ViTMatte 精细抠图")}</button>
+   <h3>{tr("局部调色")}</h3>{param('tone.localEV','曝光',-3,3,.05,'EV')}{param('tone.localSat','饱和度')}
+   <button className="block" disabled={!hasMask(mask)&&!s.protection} onClick={()=>act(s.protection?'unlock':'protect','保护区域')}>{s.protection?<Unlock/>:<Lock/>}{tr(s.protection?'解除保护':'锁定选区内的像素')}</button>
+ </>}
+ {tool==='修形'&&<>
+  <h2>{tr("局部修形")}</h2>
+  {editor}
+  <div className="options"><button className={mode==='warp'?'selected':''} onClick={()=>M('warp')}><Move/>{tr("拖动形变")}</button><button className={mode==='pan'?'selected':''} onClick={()=>M('pan')}><Hand/>{tr("平移")}</button></div>
+  <div className="line"><h3>{tr("人像预设")}</h3><button className={delegate?'selected':''} aria-pressed={delegate} onClick={()=>delegateTo(!delegate)}><Sparkles/>{tr('由 Codex 设计')}</button></div>
+  <div className="tabs">{['脸型','嘴型','体型'].map(c=><button key={c} className={category===c?'selected':''} onClick={()=>{if((c==='体型')!==(category==='体型')){PE(1);PI(0)}pickPreset('');categoryTo(c)}}>{tr(c)}</button>)}</div>
+  <div className="options grid2">{(category==='体型'?[['shoulders','舒展肩线'],['waist','收拢腰线']]:category==='嘴型'?[['smile','上扬嘴角'],['lips','饱满唇形'],['mouth','收窄唇宽']]:[['jaw','收拢下颌'],['chin','调整下巴'],['cheeks','收窄面颊'],['soft','柔和轮廓']]).map(([k,n])=>
+  <button key={k} className={preset===k?'selected':''} onClick={async()=>{pickPreset(k);if(delegate)return;I(pts.length);M('warp');await act('preset',n,{kind:k,person});J(focus+1)}}>{tr(n)}</button>)}
+  </div>
+  <button className="block" onClick={async()=>{try{const body=category==='体型';const f=await api('landmarks/'+meta.id+'?kind='+(body?'pose':'face'));PE(f.length);PI(0);T(tr('识别到')+' '+f.length+tr(body?' 个人体':' 张面孔'))}catch(e:any){E(e.message)}}}><ScanFace/>{tr(category==='体型'?'识别身体':'识别人脸')}</button>
+  {people>1&&<select value={person} onChange={e=>PI(Number(e.target.value))}>{Array.from({length:people},(_,i)=><option key={i} value={i}>{tr("人物 ")}{i+1}</option>)}</select>}
+  <h3>{tr("控制点 · ")}{pts.length}</h3>
+  {pts.map((p,i)=><button className={'block '+(selected===i?'selected':'')} key={i} onClick={()=>{I(i);J(focus+1)}}><Focus/>{tr(p.name)} {i+1}</button>)}
+  {point&&<><Sl label={tr("影响半径")} min={Math.max(1,Math.ceil(Math.abs(point.dx)),Math.ceil(Math.abs(point.dy)))} max={Math.max(1600,Math.ceil(point.r))} value={Math.round(point.r)} unit="px" change={r=>draft('points',pts.map((p,i)=>selected===i?{...p,r}:p),'修改半径')} finish={()=>flush('修改半径')}/>
+  {(['dx','dy'] as const).map((k,i)=><Sl key={k} label={tr(['水平位移','垂直位移'][i])} value={point[k]} min={-Math.floor(point.r)} max={Math.floor(point.r)} unit="px" change={v=>draft('points',pts.map((p,j)=>j===selected?{...p,[k]:v}:p),'控制点微调')} finish={()=>flush('控制点微调')}/>)}
+  <button className="block" onClick={()=>{edit({points:pts.filter((_,i)=>i!==selected)},'移除控制点');I(0)}}><Trash2/>{tr("删除当前点")}</button></>}
+  {pts.length>0&&<button className="block" onClick={()=>edit({points:[]},'清除形变')}>{tr("恢复原始形态")}</button>}
+ </>}
+
+ {tool==='图层'&&<>
+  <h2>{tr("图层合成")}</h2>
+  <div className="line"><input aria-label={tr("选取填充色")} type="color" value={color} onChange={e=>K(e.target.value)}/><button disabled={!hasMask(mask)} onClick={()=>act('fill','颜色填充',{color})}>{tr("添加填充")}</button><button disabled={!hasMask(mask)} onClick={()=>patch.current?.click()}>{tr("导入补丁")}</button></div>
+  {!hasMask(mask)&&<button className="block" onClick={()=>go('蒙版')}><Brush/>{tr("建立选区")}</button>}
+  <h3>{tr("合成顺序")}</h3>
+  {[...layers].reverse().map((l:any,j)=>{
+    const i=layers.length-j-1
+    const alter=(v:any)=>layers.map((a:any,k:number)=>k===i?{...a,...v}:a)
+    const swap=(k:number)=>{const copy=[...layers];[copy[k],copy[i]]=[copy[i],copy[k]];edit({layers:copy},'图层排序')}
+    return <div className="layer" key={i}>
+      <div className="line"><button onClick={()=>edit({layers:alter({enabled:!l.enabled})},'切换图层')}>{l.enabled?<Eye/>:<EyeOff/>}{tr(l.name)}</button>
+       <button title={tr("删除图层")} onClick={()=>edit({layers:layers.filter((_:any,k:number)=>k!==i)},'删除图层')}><Trash2/></button></div>
+      <div className="line"><select aria-label={tr("混合模式")} value={l.mode} onChange={e=>edit({layers:alter({mode:e.target.value})},'混合模式')}><option value="normal">{tr("正常")}</option><option value="screen">{tr("滤色")}</option><option value="multiply">{tr("正片叠底")}</option></select>
+       <button disabled={!j} title={tr("上移")} onClick={()=>swap(i+1)}><ArrowUp/></button><button disabled={!i} title={tr("下移")} onClick={()=>swap(i-1)}><ArrowDown/></button></div>
+      <Sl label={tr("不透明度")} unit="%" min={0} max={100} value={Math.round(l.opacity*100)} change={v=>draft('layers',alter({opacity:v/100}),'不透明度')} finish={()=>flush('不透明度')}/>
+    </div>})}
+   <div className="line"><span>{tr("显影底图")}</span><Lock/></div>
+   <button className="block" onClick={()=>Y(!diff)}>{tr(diff?'关闭差异图':'查看局部变化 ×4')}</button>
+ </>}
+ {tool==='暗房'&&<>
+   <h2>{tr("darktable 显影")}</h2>
+   <h3>{tr("重新显影")}</h3>
+   <Sl label={tr("曝光模块")} min={-3} max={3} step={.05} value={dtEV} change={DE} unit="EV"/>
+   <button className="block" onClick={()=>act('develop','darktable 全尺寸显影',{stack:[{operation:'exposure',params:{exposure:dtEV}}]})}>{tr("使用当前曝光重新显影")}</button>
+   {(meta.raw||s.dt.length>0)&&<button className="block" onClick={()=>output('xmp')}><Download/>{tr("导出显影配方 XMP")}</button>}
+   <h3>{tr("当前配方")}</h3><div className="line"><span>{tr("显影模块")}</span><span>{s.dt.length?s.dt.map((x:any)=>x.operation).join(' / '):'默认'}</span></div>
+   {s.dt.map((op,i)=><div key={i}>{Object.entries(op.params||{}).map(([k,v])=><div className="line" key={k}>{k}<span>{String(v)}</span></div>)}</div>)}
+   <h3>{tr("照片信息")}</h3>
+   {Object.entries({'图像尺寸':meta.w+' × '+meta.h,'相机':meta.info.camera,'LibRaw':meta.info.libraw,'传感器宽度':meta.info.sizes?.raw_width,'传感器高度':meta.info.sizes?.raw_height,'黑电平':meta.info.black?.join(' / '),'白电平':meta.info.white}).filter(([k,v])=>!!v).map(([k,v])=><div className="line" key={k}><span>{tr(k)}</span><span>{v}</span></div>)}
+ </>}
+ {tool==='历史'&&<>
+   <h2>{tr("版本历史")}</h2>
+   {history.map(r=><button key={r.id} className={'revision '+(doc.head===r.id?'selected':'')} onClick={()=>act('goto','切换版本',{target:r.id})}><span>{tr(r.title)}<small>{new Date(r.at*1000).toLocaleTimeString()} · {tr(r.author==='agent'?'Agent':r.author==='user'?'手动':'原片')}</small></span>{doc.head===r.id?<Check/>:<Undo2/>}</button>)}
+   <button className="block" onClick={()=>act('reset','恢复初始照片')}>{tr("还原初始状态")}</button>
+ </>}
+ </>
+ return <main onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(!job)upload(e.dataTransfer.files)}}>
+ {head}
+ <div className="work">
+   <nav>{tools.map((name,i)=>{const Icon=icons[i];return <button className={tool===name?'on':''} key={i} onClick={()=>go(name)}><Icon/>{tr(name)}</button>})}</nav>
+   <section className="viewer">
+    <Canvas renderScenes={scale=>tool==='调色'&&tab==='智能'&&pins&&scenes.filter(v=>v.overlay).map(v=>interactive(v,scale))} vectors={vectors} warpDiff={!!plan&&warpDiff} region={region} key={meta.id} doc={doc} act={act} tool={tool} mode={mode} overlay={overlay} size={size} showDiff={diff} selected={selected} select={I} prompts={prompts} setPrompts={G} focus={focus} compare={compare} setCompare={C} buttons={zoom} report={E} hist={H} busy={!!job} patch={preview}/>
+   </section>
+   <aside><Bridge doc={doc} key={meta.id} tool={tool} person={person} point={selected} preset={tool==='修形'?preset:''} region={region} report={E} show={()=>{go('调色');A('智能')}}/>
+    <fieldset key={tool} disabled={!!job}>{panel}</fieldset></aside>
+ </div>
+ <footer>
+  <button className="count" title={tr("打开本地图库")} onClick={()=>showLibrary(true)} disabled={!!job}><Grid2X2/><span>{tr("图库")}<small>{index+1} / {docs.length}</small></span></button>
+  <button onClick={()=>cycle(-1)} disabled={!!job} title={tr("上一张")}><ChevronLeft/></button>
+  <div className="strip">{docs.map(row=><button key={row.id} className={row.id===meta.id?'picked':''} disabled={!!job} title={row.name} onClick={()=>open(row.id)} ref={el=>{if(row.id===meta.id&&el){const host=el.parentElement!;if(el.offsetLeft<host.scrollLeft||el.offsetLeft+el.offsetWidth>host.scrollLeft+host.offsetWidth)host.scrollLeft=el.offsetLeft-host.offsetWidth/2+el.offsetWidth/2}}}>
+    <img loading="lazy" src={'/api/thumb/'+row.id} alt={row.name}/>{row.raw&&<span>RAW</span>}</button>)}</div>
+  <button onClick={()=>cycle(1)} disabled={!!job} title={tr("下一张")}><ChevronRight/></button>
+  <div className="summary"><span>{meta.name}</span><small>{lang==='zh'?countLayers+' 图层 · '+countPins+' 控制点':countLayers+' layer'+(countLayers===1?'':'s')+' · '+countPins+' pin'+(countPins===1?'':'s')}{tr(s.protection?' · 已锁定':'')}</small></div>
+ </footer>
+ {notices}
+ </main>
+}
+createRoot(document.getElementById('root')!).render(<App/>)

@@ -1,0 +1,38 @@
+{
+  "onnxruntime-gpu==1.23.2": {
+    "filename": "onnxruntime_gpu-1.23.2-cp312-cp312-win_amd64.whl",
+    "size": 244508327,
+    "sha256": "fe925a84b00e291e0ad3fac29bfd8f8e06112abc760cdc82cb711b4f3935bd95",
+    "url": "https://files.pythonhosted.org/packages/87/da/2685c79e5ea587beddebe083601fead0bdf3620bc2f92d18756e7de8a636/onnxruntime_gpu-1.23.2-cp312-cp312-win_amd64.whl"
+  },
+  "nvidia-cuda-runtime-cu12==12.9.79": {
+    "filename": "nvidia_cuda_runtime_cu12-12.9.79-py3-none-win_amd64.whl",
+    "size": 3591604,
+    "sha256": "8e018af8fa02363876860388bd10ccb89eb9ab8fb0aa749aaf58430a9f7c4891",
+    "url": "https://files.pythonhosted.org/packages/59/df/e7c3a360be4f7b93cee39271b792669baeb3846c58a4df6dfcf187a7ffab/nvidia_cuda_runtime_cu12-12.9.79-py3-none-win_amd64.whl"
+  },
+  "nvidia-cuda-nvrtc-cu12==12.9.86": {
+    "filename": "nvidia_cuda_nvrtc_cu12-12.9.86-py3-none-win_amd64.whl",
+    "size": 76408187,
+    "sha256": "72972ebdcf504d69462d3bcd67e7b81edd25d0fb85a2c46d3ea3517666636349",
+    "url": "https://files.pythonhosted.org/packages/52/de/823919be3b9d0ccbf1f784035423c5f18f4267fb0123558d58b813c6ec86/nvidia_cuda_nvrtc_cu12-12.9.86-py3-none-win_amd64.whl"
+  },
+  "nvidia-cublas-cu12==12.9.1.4": {
+    "filename": "nvidia_cublas_cu12-12.9.1.4-py3-none-win_amd64.whl",
+    "size": 553153899,
+    "sha256": "1e5fee10662e6e52bd71dec533fbbd4971bb70a5f24f3bc3793e5c2e9dc640bf",
+    "url": "https://files.pythonhosted.org/packages/45/a1/a17fade6567c57452cfc8f967a40d1035bb9301db52f27808167fbb2be2f/nvidia_cublas_cu12-12.9.1.4-py3-none-win_amd64.whl"
+  },
+  "nvidia-cufft-cu12==11.4.1.4": {
+    "filename": "nvidia_cufft_cu12-11.4.1.4-py3-none-win_amd64.whl",
+    "size": 200067309,
+    "sha256": "8e5bfaac795e93f80611f807d42844e8e27e340e0cde270dcb6c65386d795b80",
+    "url": "https://files.pythonhosted.org/packages/20/ee/29955203338515b940bd4f60ffdbc073428f25ef9bfbce44c9a066aedc5c/nvidia_cufft_cu12-11.4.1.4-py3-none-win_amd64.whl"
+  },
+  "nvidia-cudnn-cu12==9.10.2.21": {
+    "filename": "nvidia_cudnn_cu12-9.10.2.21-py3-none-win_amd64.whl",
+    "size": 692992268,
+    "sha256": "c6288de7d63e6cf62988f0923f96dc339cea362decb1bf5b3141883392a7d65e",
+    "url": "https://files.pythonhosted.org/packages/3d/90/0bd6e586701b3a890fd38aa71c387dab4883d619d6e5ad912ccbd05bfd67/nvidia_cudnn_cu12-9.10.2.21-py3-none-win_amd64.whl"
+  }
+}

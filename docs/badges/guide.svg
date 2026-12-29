@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="282" height="38" viewBox="0 0 282 38" role="img" aria-label="USER GUIDE · ENGLISH">
+  <title>USER GUIDE · ENGLISH</title>
+  <path fill="#46474c" d="M0 0h162v38H0z"/><path fill="#4679ea" d="M162 0h120v38H162z"/>
+  <path d="M12 11h5a5 5 0 0 1 5 3v12a6 6 0 0 0-5-3h-5zm20 0h-5a5 5 0 0 0-5 3v12a6 6 0 0 1 5-3h5z" fill="none" stroke="white" stroke-width="1.6" stroke-linejoin="round"/><g fill="#fff" font-family="Segoe UI,Arial,Microsoft YaHei,sans-serif" text-anchor="middle" font-size="14" letter-spacing="1">
+    <text x="96" y="24" font-weight="600">USER GUIDE</text>
+    <text x="222" y="24" font-weight="700">ENGLISH</text>
+  </g>
+</svg>

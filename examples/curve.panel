@@ -1,0 +1,6 @@
+## 选定亮度范围
+<Slider bind="custom.pivot" label="明度中心" min="0.05" max="0.95" step="0.01" />
+<Slider bind="custom.lift" label="明度偏移" min="-100" max="100" />
+<CompareView />
+<CropView />
+<MaskEditor />

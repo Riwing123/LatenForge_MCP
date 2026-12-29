@@ -1,0 +1,113 @@
+"""Read/write the same project as the local UI, via stdio MCP. Never execute code from panel markup."""
+import base64
+from mcp.server.mcpserver import MCPServer
+from mcp.types import ImageContent
+from photocore import Studio
+
+m=MCPServer('PhotoCore',instructions='Use pc_docs then pc_get. Write with base=rev. Use full-document pixel coordinates for strokes, normalized points for HQ-SAM. Do not overwrite a paused project.')
+s=Studio()
+@m.tool()
+def pc_connect(thread:str)->dict:
+    """Opt in to queue notifications on a specified Codex thread UUID. Empty string disconnects."""
+    return s.connect(thread)
+
+@m.tool()
+def pc_apply_event(id:str,lease:str,doc:str,rev:int,operation:dict,receipt:str='')->dict:
+    """Commit one edit and receipt together. Rejects cancelled, expired, superseded and mismatched leases."""
+    d=s.apply_event(dict(id=id,lease=lease,doc=doc,rev=rev),operation,receipt)
+    return dict(head=d['head'],rev=d['rev'])
+
+@m.tool()
+def pc_contexts()->list[dict]:
+    """Recent visible workstations including document, tool, person, preset and selection."""
+    return s.contexts()
+
+@m.tool()
+def pc_next_event(kind:str='edit',key:str='',doc:str='',wait:int=0)->dict:
+    """Lease a UI request. Optionally wait up to 25s. Hand only brief to panel_designer for kind=panel."""
+    return s.next_event(kind,key,doc,wait) or {}
+
+@m.tool()
+def pc_finish_event(id:str,lease:str,status:str='done',receipt:str='',panel:dict|None=None)->dict:
+    """Return a receipt, renew a lease or submit a panel containing text and scenes. Never edits pixels."""
+    return s.finish(dict(id=id,lease=lease),receipt,status,panel)
+
+@m.tool()
+def pc_canvas(doc:str,base:int,panel_rev:int,scenes:list[dict],text:str|None=None)->dict:
+    """Publish declarative canvases in document pixels or a private viewBox. No image history entry."""
+    d=s.get(doc)
+    return s.edit(doc,base,'ui',scenes=scenes,text=d['panelText'] if text is None else text,panelRev=panel_rev)
+
+@m.tool()
+def pc_docs()->list[dict]:
+    """Local document IDs, camera metadata and source dimensions."""
+    return s.docs()
+@m.tool()
+def pc_catalog(query:str='',folder:str='',offset:int=0,limit:int=24)->dict:
+    """Search locally indexed photo filenames, optionally by exact folder. No image decoding."""
+    return s.catalog(q=query,folder=folder,offset=offset,limit=limit)
+@m.tool()
+def pc_open(source_id:str)->dict:
+    """Open a local catalog entry as an editable document or reuse its existing version."""
+    return s.open_source(source_id)['meta']
+@m.tool()
+def pc_landmarks(doc:str,kind:str='face')->list:
+    """Normalized face or pose coordinates on the developed base."""
+    if kind not in ['face','pose']:raise ValueError('expected face or pose')
+    return s.request('landmarks/'+doc+'?kind='+kind)
+@m.tool()
+def pc_get(doc:str)->dict:
+    """Latest state, editable controls, history cursor, revision and locks."""
+    return s.get(doc)
+@m.tool(structured_output=False)
+def pc_view(doc:str,source:str='current',rect:list[int]|None=None,edge:int=1280,head:int|None=None,patch:dict|None=None)->list[ImageContent]:
+    """Return a real image. Source current, original, overlay, diff, warp_diff, mask or base. Preview without saving via patch={"warp":plan} or {"values":{"yourId":0.4}}. Optional full-resolution [x,y,width,height] up to 16 MP."""
+    data=s.view(doc,source=source,patch=patch,rect=rect,edge=edge,head=head,format='png' if rect or source=='mask' else 'jpg')
+    return [ImageContent(type='image',data=base64.b64encode(data).decode(),mimeType='image/png' if rect or source=='mask' else 'image/jpeg')]
+@m.tool()
+def pc_design(doc:str,base:int,plan:dict,scope:str='free',panel:str|None=None)->dict:
+    """Publish your own document-pixel warp and optional MDX panel in one revision, no preset needed.
+    Example {"title":"My design","controls":[{"id":"a","label":"Left","value":0,"suggested":1,"min":-1,"max":1,"step":0.01,"pulls":[{"x":300,"y":300,"dx":6,"dy":0,"r":90,"ry":130,"angle":20,"power":3}]}],"pins":[{"name":"Protect","x":350,"y":270,"r":15,"core":0.8}]}.
+    Each control may also drive fields [{asset,rect}] from pc_field. scope inside or outside freezes the active mask, free uses the supplied plan. Preview with pc_view first. Use pc_edit patch.values to tune or warpEnabled to bypass. <WarpEditor /> auto-added if panel omitted."""
+    data=s.design(doc,base,plan,scope,panel)
+    return {'rev':data['rev'],'head':data['head']}
+@m.tool()
+def pc_field(xy:list[list[list[float]]],rect:list[int])->dict:
+    """Register a 2D [row][column][dx,dy] field over rect [x,y,width,height]. Supply coarse grids here or use Studio.field for large NumPy arrays. Full document pixel units."""
+    return s.field(xy,rect)
+@m.tool()
+def pc_compute()->dict:
+    """Actual device and most recent run time per GPU engine. Idle components have no measurements yet."""
+    info=s.request('doctor')
+    return {k:info[k] for k in ('compute','inference','develop')}
+@m.tool()
+def pc_raw(doc:str,mode:str='inspect')->dict:
+    """LibRaw inspection, histogram, clipping, unpack. Native, unrotated sensor space."""
+    if mode not in ('inspect','histogram','clipping','unpack'):raise ValueError('mode')
+    return s.raw(doc,mode)
+@m.tool()
+def pc_edit(doc:str,base:int,operation:dict)->dict:
+    """Commit from observed rev. Examples: {"op":"edit","patch":{"tone":{"ev":0.2}}}, {"op":"stroke","stroke":{"kind":"path","path":"M 1 1 L 50 2 L 80 80 Z","mode":"add"}}, {"op":"segment","kind":"hq","points":[[0.5,0.5,1]]}, {"op":"segment","kind":"hair"}, {"op":"matte"}, {"op":"preset","kind":"jaw"}, {"op":"undo"}. No code execution."""
+    result=s.edit(doc,base,**operation)
+    return {k:result[k] for k in ('rev','head','paused')}
+@m.tool()
+def pc_panel(doc:str,base:int,text:str,mode:str='append',old:str='')->dict:
+    """Publish a complete component block. Modes append, replace or patch. One per line: ## Heading, <Slider bind="tone.ev" label="曝光" min="-3" max="3" step=".05" />, <PointEditor />, <CropView />, <CompareView />, <MaskEditor />, <WarpEditor />, <WarpDifference />."""
+    result=s.edit(doc,base,'ui','智能面板',text=text,mode=mode,old=old)
+    return {'rev':result['rev'],'head':result['head'],'panelRev':result['panelRev']}
+@m.tool()
+def pc_prepare(doc:str,base:int,rect:list[int]|None=None,padding:int=128)->dict:
+    """Save an offline edit packet under the active project: PNG crop, grayscale selection and transparent edit mask. Never sends any data to a provider."""
+    return s.prepare(doc,base,rect,padding)
+@m.tool()
+def pc_candidate(doc:str,base:int,path:str,rect:list[int],resize:bool=False)->dict:
+    """Add a local PNG/JPEG/TIFF candidate in the active mask at the packet's original revision and rect. Opt in to resize with matching aspect."""
+    from pathlib import Path
+    if path.startswith(('\\\\','//')) or Path(path).suffix.lower() not in ('.png','.jpg','.jpeg','.tif','.tiff'):raise ValueError('本地图片路径无效')
+    data=s.patch(doc,base,path,rect,resize=resize)
+    return {'rev':data['rev'],'head':data['head']}
+@m.tool()
+def pc_export(doc:str,format:str='tif',head:int|None=None)->dict:
+    """Export tif, png, jpg, alpha, cutout, or darktable XMP (xmp) into the local project. Unique output per call."""
+    return s.export(doc,format,head)
+if __name__=='__main__':m.run()

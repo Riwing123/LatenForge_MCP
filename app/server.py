@@ -1,0 +1,203 @@
+"""Local-only transport. Never accept scripts, arbitrary disk reads or network URLs from the web client."""
+from fastapi import FastAPI,Request,WebSocket,WebSocketDisconnect,UploadFile,HTTPException
+from fastapi.responses import FileResponse,JSONResponse,Response
+from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.concurrency import run_in_threadpool
+from xml.etree.ElementTree import ParseError
+import asyncio,os,secrets,logging,shutil,uuid
+from .media import ROOT,PROJECT,OBJECTS,CACHE,EXPORT,RAW,TYPES,Path,cv,np,encode,import_master,read_raw,proxy,put,decode,rawpy
+from .state import get,catalog,add,history,Conflict
+from .pixels import render,big_lock,export
+from .actions import apply,clean_preview
+from . import vision,darktable,library,compute,inference,warp
+
+PORT=int(os.getenv('PHOTOCORE_PORT','7926'))
+HOSTS=[f'127.0.0.1:{PORT}',f'localhost:{PORT}']
+KEYDIR=ROOT/'.runtime'
+KEYDIR.mkdir(exist_ok=True)
+COOKIE=secrets.token_urlsafe(32)
+APIKEY=secrets.token_urlsafe(36)
+keyfile=KEYDIR/f'agent-{PORT}.key'
+app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
+app.add_middleware(TrustedHostMiddleware,allowed_hosts=['127.0.0.1','localhost'])
+sockets=set()
+log=logging.getLogger('uvicorn.error')
+DIST=ROOT/'web/dist'
+def same_origin(req):
+    host=req.headers.get('host','')
+    return host in HOSTS and req.headers.get('origin','http://'+host)=='http://'+host
+@app.middleware('http')
+async def guard(req:Request,call_next):
+    agent=secrets.compare_digest(req.headers.get('x-agent',''),APIKEY)
+    req.state.actor='agent' if agent else 'user'
+    if not same_origin(req):return Response(status_code=403)
+    if req.url.path.startswith('/api') and not agent:
+        if req.cookies.get('pc'+str(PORT))!=COOKIE or (req.method!='GET' and req.headers.get('x-pc')!='1'):
+            return JSONResponse({'error':'会话已失效，请刷新页面'},403)
+    try:res=await call_next(req)
+    except Exception as e:
+        if not isinstance(e,(ValueError,ParseError,KeyError)):log.exception('operation failed')
+        return JSONResponse({'error':str(e)[:450]},status_code=409 if isinstance(e,Conflict) else 400)
+    res.headers['X-Content-Type-Options']='nosniff'
+    res.headers['Content-Security-Policy']="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+    if req.url.path.startswith('/api'):res.headers['Cache-Control']='no-store'
+    return res
+@app.get('/')
+def index():
+    r=FileResponse(DIST/'index.html',headers={'Cache-Control':'no-cache'})
+    r.set_cookie('pc'+str(PORT),COOKIE,httponly=True,samesite='strict')
+    return r
+@app.get('/health')
+def health():return {'service':'PhotoCore','version':'0.2'}
+@app.websocket('/events')
+async def ws(w:WebSocket):
+    if not same_origin(w) or w.cookies.get('pc'+str(PORT))!=COOKIE:return await w.close(code=1008)
+    await w.accept();sockets.add(w)
+    try:
+        while True:await w.receive_text()
+    except WebSocketDisconnect:pass
+    finally:sockets.discard(w)
+async def push(event):
+    for w in tuple(sockets):
+        try:await asyncio.wait_for(w.send_json(event),timeout=.5)
+        except Exception:sockets.discard(w)
+from .channels import routes
+app.include_router(routes(push))
+@app.get('/api/docs')
+def docs():return catalog()
+@app.get('/api/catalog')
+def sources(q:str='',folder:str='',offset:int=0,limit:int=48):return library.listing(q,folder,offset,limit)
+@app.get('/api/catalog/thumb/{key}')
+def preview_file(key:str):return Response(library.thumb(key),media_type='image/jpeg')
+@app.post('/api/catalog/index')
+async def scan(body:dict,request:Request):
+    if request.state.actor!='agent':raise HTTPException(403)
+    return await run_in_threadpool(library.scan,body['folder'],body.get('recursive',False))
+@app.post('/api/catalog/open/{key}')
+async def select_source(key:str):
+    d=await run_in_threadpool(library.select,key)
+    await push({'event':'library'})
+    return d
+@app.get('/api/doctor')
+def diag():
+    return dict(project=str(PROJECT),compute=compute.status(),inference=inference.status(),develop=darktable.diagnostic,pid=os.getpid(),libraw=rawpy.libraw_version,darktable=darktable.EXE.exists(),
+        models={p.name:p.stat().st_size for p in vision.MODELS.iterdir() if p.suffix in ['.task','.tflite','.onnx']})
+@app.get('/api/doc/{doc}')
+def read(doc:str):return get(doc)
+@app.get('/api/history/{doc}')
+def hist(doc:str):return history(doc)
+@app.get('/api/thumb/{doc}')
+def thumbnail(doc:str):
+    return Response(encode(proxy(get(doc)['meta']['master'],200)),media_type='image/jpeg')
+@app.get('/api/raw/{doc}')
+def raw(doc:str,mode:str='inspect',x:int=0,y:int=0,w:int=1,h:int=1):
+    meta=get(doc)['meta']
+    p=Path(meta['path'])
+    from .media import filehash
+    if filehash(p)!=meta['hash']:raise ValueError('原片指纹已变化')
+    if mode not in ['thumbnail','inspect','unpack','sample','histogram','clipping']:raise ValueError('未知 RAW 操作')
+    r=read_raw(p,mode,(x,y,w,h))
+    if mode=='thumbnail':return Response(r,media_type='image/jpeg')
+    return r
+@app.get('/api/landmarks/{doc}')
+def points(doc:str,kind:str='face'):
+    if kind not in ['face','pose']:raise ValueError('需为 face 或 pose')
+    return vision.landmarks(get(doc)['state']['master'],kind)
+@app.post('/api/view/{doc}')
+def view(doc:str,body:dict):
+    d=get(doc,body.get('head'))
+    patch=body.get('patch')
+    source=body.get('source','current')
+    if source not in ('original','base','current','mask','diff','overlay','warp_diff'):raise ValueError('未知图像源')
+    if patch:d=clean_preview(d,patch)
+    rect=body.get('rect')
+    if rect:
+        x,y,w,h=map(int,rect)
+        if w*h>16000000:raise ValueError('裁片最多 1600 万像素，可改用全尺寸导出')
+        rect=[x,y,w,h]
+    edge=max(128,min(int(body.get('edge',1600)),3200))
+    fmt=body.get('format','jpg')
+    with big_lock if rect else __import__('contextlib').nullcontext():
+        img=render(d,edge,rect,source)
+        if fmt=='stats':
+            return {'width':img.shape[1],'height':img.shape[0],'mean':img.mean(axis=(0,1)).tolist(),
+                    'rgb': [np.histogram(img[:,:,k],bins=256,range=(0,65536))[0].tolist() for k in range(3)] if img.ndim==3 else []}
+        return Response(encode(img,fmt),media_type='image/png' if fmt=='png' else 'image/jpeg',
+          headers={'X-Head':str(d['head']),'X-Size':f'{img.shape[1]}x{img.shape[0]}'})
+@app.post('/api/change/{doc}')
+async def change(doc:str,body:dict,request:Request):
+    actor=request.state.actor
+    if actor=='user' and body.get('op') in ('custom','ui'):raise ValueError('请通过本地 SDK 发布')
+    if 'event' in body and (actor!='agent' or body.get('op')=='ui'):raise HTTPException(403)
+    if body.get('op')=='ui':
+        d=await run_in_threadpool(apply,doc,body,actor)
+        await push(dict(event='panel',doc=doc,panelRev=d['panelRev']))
+        return d
+    if actor=='agent':await push(dict(event='job',doc=doc,title=body.get('title',body.get('op',''))))
+    try:
+        d=await run_in_threadpool(apply,doc,body,actor)
+        if body.get('event'):await push(dict(event='inbox',doc=doc))
+        await push(dict(event='doc',doc=doc,rev=d['rev'],actor=actor,op=body.get('op','edit')))
+        return d
+    finally:
+        if actor=='agent':await push(dict(event='job',doc=doc,title=''))
+@app.post('/api/link')
+async def link(body:dict,request:Request):
+    if request.state.actor!='agent':raise HTTPException(403)
+    meta=await run_in_threadpool(import_master,body['path'])
+    new=add(meta);await push({'event':'library'});return get(new)
+@app.post('/api/field')
+def field(request:Request,file:UploadFile,width:int,height:int):
+    if request.state.actor!='agent':raise HTTPException(403)
+    n=width*height*8
+    if min(width,height)<2 or max(width,height)>32000 or n>128*1024**2:raise ValueError('位移场尺寸无效')
+    data=file.file.read(n+1)
+    if len(data)!=n:raise ValueError('位移场字节数不符')
+    asset=warp.upload(np.frombuffer(data,dtype='<f4').reshape(height,width,2))
+    return {'asset':asset,'width':width,'height':height}
+@app.post('/api/cube')
+def cube(file:UploadFile):
+    from .looks import read_cube
+    if Path(file.filename).suffix.lower()!='.cube':raise ValueError('请选择 .cube 文件')
+    return {'asset':read_cube(file.file.read(20*1024*1024+1)),'name':Path(file.filename).stem[:96],'strength':1}
+@app.post('/api/upload')
+async def upload(file:UploadFile,patch:bool=False):
+    name=Path(file.filename).name;ext=Path(name).suffix.lower()
+    if ext not in TYPES or (patch and ext in RAW):raise ValueError('无法读取这种格式')
+    if file.size and file.size>512*1024**2:raise ValueError('单张不能超过 512 MB')
+    folder=PROJECT/'originals'/uuid.uuid4().hex
+    folder.mkdir(parents=True)
+    p=folder/('upload'+ext)
+    def work():
+        with p.open('xb') as f:shutil.copyfileobj(file.file,f)
+        if patch:
+            asset=put(decode(p,allow_alpha=True));p.unlink();folder.rmdir();return {'asset':asset}
+        meta=import_master(p)
+        meta['name']=name;new=add(meta)
+        if get(new)['meta']['path']!=str(p):p.unlink();folder.rmdir()
+        return get(new)
+    try:r=await run_in_threadpool(work)
+    except Exception:
+        p.unlink(missing_ok=True)
+        raise
+    if not patch:await push({'event':'library'})
+    return r
+@app.post('/api/prepare/{doc}')
+def prepare(doc:str,body:dict,request:Request):
+    if request.state.actor!='agent':raise HTTPException(403)
+    from .bundle import prepare as make_bundle
+    return make_bundle(get(doc),body['base'],body.get('rect'),int(body.get('padding',128)))
+@app.post('/api/export/{doc}')
+def output(doc:str,body:dict):return export(get(doc,body.get('head')),body['format'])
+@app.get('/api/files/{name}')
+def download(name:str):
+    if not name or Path(name).name!=name or ':' in name or not (EXPORT/name).is_file():raise HTTPException(404)
+    return FileResponse(EXPORT/name,filename=name)
+if (DIST/'assets').is_dir():app.mount('/assets',StaticFiles(directory=DIST/'assets'))
+if __name__=='__main__':
+    import uvicorn,socket
+    with socket.socket() as guard_socket:
+        guard_socket.bind(('127.0.0.1',PORT))
+    keyfile.write_text(APIKEY)
+    uvicorn.run(app,host='127.0.0.1',port=PORT,access_log=False,proxy_headers=False)

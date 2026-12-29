@@ -1,0 +1,23 @@
+{
+  "id": "tone",
+  "label": {"zh": "光色", "en": "Light"},
+  "viewBox": [0, 0, 240, 144],
+  "nodes": [
+    {"x": 12, "y": 12},
+    {"x": 228, "y": 132},
+    {"x": 12, "y": 72},
+    {"x": 228, "y": 72},
+    {"x": 120, "y": 12},
+    {"x": 120, "y": 132},
+    {
+      "x": 120, "y": 72, "label": {"zh": "色温与曝光", "en": "Warmth & exposure"},
+      "bx": "tone.temp", "sx": 1.08, "minX": -100, "maxX": 100, "stepX": 1,
+      "by": "tone.ev", "sy": -12, "minY": -5, "maxY": 5, "stepY": 0.05
+    }
+  ],
+  "shapes": [
+    {"kind": "grid", "points": [0, 1], "divisions": 10, "muted": true},
+    {"kind": "line", "points": [2, 3], "dashed": true, "muted": true},
+    {"kind": "line", "points": [4, 5], "dashed": true, "muted": true}
+  ]
+}

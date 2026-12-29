@@ -1,0 +1,70 @@
+# Codex bridge and panel protocol
+
+Start the local studio before starting the stdio server. Replace the sample paths with absolute paths from your checkout.
+
+```toml
+[mcp_servers.photocore]
+command = 'C:\src\LatenForge_MCP\.venv\Scripts\python.exe'
+args = ['C:\src\LatenForge_MCP\mcp_bridge.py']
+```
+
+## One edit, one receipt
+
+The browser posts an intent when the user presses the arrow. It includes an ID, active document, revision, history head, tool, language, preset, zero-based person and point indices, optional focus rectangle and prompt. `pc_contexts` lists recently visible clients. The queue survives browser reloads. Poll using the SDK or `pc_next_event`. Use a specific key when a notification included one.
+
+```python
+from photocore import Studio
+s = Studio()
+event = s.next_event(wait=10)
+if event:
+    current = s.get(event["doc"])
+    if current["rev"] != event["rev"]:
+        s.finish(event, "Photo changed. Please reselect the target.", status="failed")
+    elif event["prompt"] == "Exposure +0.25 EV":
+        ev = min(5, current["state"]["tone"]["ev"] + .25)
+        s.apply_event(event, {"patch": {"tone": {"ev": ev}}}, "Exposure adjusted")
+    else:
+        s.finish(event, "Example handler only supports the exposure demonstration.", status="failed")
+```
+
+This example consumes one queued request. Run it in a test project. A working agent selects its own tools, can inspect full-resolution pixels or prepare a new warp and can reply without an edit.
+
+| Task | MCP | SDK |
+| --- | --- | --- |
+| Observe clients | pc_contexts | contexts() |
+| Reserve one request | pc_next_event | next_event(kind, key, doc, wait) |
+| Atomic edit and reply | pc_apply_event | apply_event(event, operation, receipt) |
+| Reply, renew or fail | pc_finish_event | finish(event, receipt, status) |
+| Publish an interactive surface | pc_canvas | panel(document, scenes, text) |
+| Optional thread notifications | pc_connect | connect(thread) |
+
+Claims expire in 10 minutes. Renew before expiry with status `renew`. An expired lease can be reclaimed. The atomic path checks ownership, original revision, pause state and cancellation inside the same transaction as the edit. A cancelled event cannot commit through this path. Cancellation does not roll back ordinary SDK edits already made independently.
+
+### Optional conversation notification
+
+Run `.\pc.cmd connect <thread-uuid>` to bind the running studio to an explicitly chosen Codex thread. Run `.\pc.cmd disconnect` to unbind. You can also set `PHOTOCORE_CODEX_THREAD` before startup. The server invokes `codex queue --thread … --message … --resume` with the event ID, not the free-form edit text. This requires a CLI with queue support, access to the target session and a compatible daemon. A queued notification cannot guarantee an automatic wake-up. The UI marks a request as running only after a consumer actually claims it. A disconnected agent can still use `.\pc.cmd claim`, `pc_next_event` or the Python SDK. Never share the claim token.
+
+### 面板设计代理
+
+单击输入框旁的面板图标会提交独立的设计请求。默认用 [panel_designer](../.codex/agents/panel_designer.toml) 中的指令运行临时 Codex 进程。它使用独立工作目录、只读沙箱、关闭的 shell 和应用功能，只接收设计摘要。面板运行器解析 JSON，将绑定与当前文档的数值字段核对后发布布局。用户提交新方案、切换面板或接管时，过期结果会被丢弃。运行中的模型请求可能仍消耗额度。
+
+可用 `PHOTOCORE_CODEX` 指向兼容的 Codex 可执行文件。在启动服务前指定 `PHOTOCORE_PANEL_MODE=inbox` 可改用宿主代理委派。主代理调用 `pc_next_event(kind="panel")`，只转交 `brief` 给面板子代理。主代理保管租约，使用 `pc_finish_event` 提交 `panel={"text": "...", "scenes": [...]}`。子代理给出的紧凑 pads 布局可以用 [compile_panel](../app/designer.py) 转换，宿主也可直接传递完整场景。内置流程不向子代理交付共享服务密钥。手动调用通用 SDK 的本机程序仍有其原有权限。
+
+## Interactive canvas
+
+A panel has a local `panelRev`, independent of photo `rev` and history `head`. Publish complete blocks with `pc_panel` (append, replace or patch). Publish multiple scenes and optional component markup together with `pc_canvas`. A scene has bilingual labels, an ID, nodes and shapes. Use `viewBox` for an inline surface or `overlay: true` for document coordinates. Node indices are zero-based. Each bound axis uses `position = origin + scale × value`. Missing limits are filled from the document.
+
+```python
+import json
+from pathlib import Path
+from photocore import Studio
+s = Studio()
+d = s.get(s.docs()[0]["id"])
+scene = json.loads(Path("examples/panels/tone.json").read_text(encoding="utf8"))
+s.panel(d, [scene], '<Slider bind="tone.contrast" />\n<CompareView />')
+```
+
+- [Light](../examples/panels/tone.json) binds two independent axes. [Balance](../examples/panels/balance.json) uses two handles. [Jaw](../examples/panels/jaw.json) needs a plan with matching left, right and curve controls.
+- Bindings include `tone.ev`, `mask.feather`, `points.0.dx`, `layers.0.opacity`, `warp.left`, `warp.left.pulls.0.dy` and `custom.lift` when present.
+- [Validation](../app/bridge.py) rejects unknown fields, invalid indices, unsupported shapes and out-of-range axes. The renderer never evaluates JavaScript or expressions from panel data.
+- Dragging previews the edit. Pointer release commits one change. Escape cancels. A panel refresh during a drag is deferred. A competing image edit invalidates the draft.

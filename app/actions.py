@@ -1,0 +1,174 @@
+"""One edit API shared by browser, SDK and agents."""
+from . import state as store, vision
+from .state import get,commit,dump,validate,Conflict,Mask,Tone,DEFAULT_PANEL
+from .media import *
+from .pixels import render,alpha,export,big_lock
+import re
+from copy import deepcopy
+from . import darktable
+
+def clean_preview(d,patch):
+    s=deepcopy(d['state'])
+    if not patch: return d
+    if set(patch)-{'tone','points','mask','layers','panel','params','look','warp','values','warpEnabled'}:raise ValueError('需使用专用命令处理此属性')
+    if 'tone' in patch:s['tone'].update(patch['tone'])
+    if 'mask' in patch:s['mask'].update(patch['mask'])
+    if 'params' in patch:
+        if not s['custom'] or not set(patch['params'])<=set(s['custom']['params']):raise ValueError('未知扩展参数')
+        s['custom']['params'].update({k:float(v) for k,v in patch['params'].items()})
+    for key in ('points','layers','panel','look'):
+        if key in patch:s[key]=patch[key]
+    if 'warp' in patch:s['warp']=patch['warp']
+    if 'values' in patch:store.motion.set_values(s,patch['values'])
+    if 'warpEnabled' in patch:
+        if not s.get('warp'):raise ValueError('未加载自主修形方案')
+        s['warp']['enabled']=patch['warpEnabled']
+    return {**d,'state':validate(s,d['meta'])}
+def freeze_mask(d):
+    meta=d['meta'];a=alpha(d['state']['mask'],meta,meta['w'],meta['h'])
+    if a is None or not a.any():raise ValueError('请先选取需要处理的区域')
+    return a
+def make_preset(meta,master,kind,person):
+    from .vision import landmarks
+    is_pose=kind in ('shoulders','waist')
+    rows=landmarks(master,'pose' if is_pose else 'face')
+    if not (0<=person<len(rows)):raise ValueError('没有识别到对应人物，请在画布手动放置控制点')
+    xy=np.array(rows[person])*[meta['w'],meta['h']]
+    li,ri=(11,12) if is_pose else (234,454)
+    width=np.linalg.norm(xy[li]-xy[ri])
+    if width<12:raise ValueError('人物太小，请改用手动控制点')
+    horizontal=(xy[ri]-xy[li])/width
+    if horizontal[0]<0:horizontal=-horizontal
+    vertical=np.array([-horizontal[1],horizontal[0]])
+    center=(xy[ri]+xy[li])*.5
+    if kind=='waist':
+        xy[[23,24]]=xy[[11,12]]*.34+xy[[23,24]]*.66
+    defs={'cheeks':[(234,.020,0,.32,'面颊 A'),(454,.020,0,.32,'面颊 B')],
+          'soft':[(172,-.020,0,.3,'下颌 A'),(397,-.020,0,.3,'下颌 B'),(152,0,-.015,.20,'下巴')],
+          'lips':[(0,0,-.010,.10,'上唇'),(17,0,.010,.09,'下唇')],
+          'mouth':[(61,.014,0,.13,'唇角 A'),(291,.014,0,.13,'唇角 B')],
+          'jaw':[(172,.028,0,.30,'下颌 A'),(397,.028,0,.30,'下颌 B')],
+          'chin':[(152,0,.028,.28,'下巴')],
+          'smile':[(61,0,-.014,.12,'嘴角 A'),(291,0,-.014,.12,'嘴角 B')],
+          'shoulders':[(11,-.028,0,.38,'肩线 A'),(12,-.028,0,.38,'肩线 B')],
+          'waist':[(23,.027,0,.4,'腰侧 A'),(24,.027,0,.4,'腰侧 B')]}
+    if kind not in defs:raise ValueError('未知预设')
+    result=[]
+    for n,squeeze,dy,radius,label in defs[kind]:
+        delta=width*(horizontal*squeeze*np.sign((center-xy[n])@horizontal)+vertical*dy)
+        result.append(dict(name=label,x=xy[n,0],y=xy[n,1],dx=delta[0],dy=delta[1],r=max(5,radius*width)))
+    return result
+
+def apply(doc,body,actor):
+    d=get(doc); s=d['state'];m=d['meta']
+    op=body.get('op','edit');base=body['base']
+    rid=body.get('request','')
+    fingerprint=hashlib.sha256(dump(body).encode()).hexdigest()
+    if rid:
+        with store.db() as c:
+            r=c.execute('select fingerprint from requests where doc=? and request=?',(doc,rid)).fetchone()
+            if r:
+                if r[0]!=fingerprint:raise Conflict('重复请求 ID 内容不同')
+                return d
+    if d['rev']!=base:raise Conflict('版本已更新，请重新观察')
+    if actor!='user' and (d['paused'] or op in ('pause','unlock')):raise Conflict('用户已接管或锁定')
+    if actor!='user' and s['protection'] and op in ('undo','redo','goto'):raise Conflict('带保护区的版本切换需用户操作')
+    label=body.get('title',op)
+    if op=='edit':s=clean_preview(d,body.get('patch'))['state']
+    elif op=='design':
+        plan=deepcopy(body['plan'])
+        scope=body.get('scope','free')
+        if scope not in ('free','inside','outside'):raise ValueError('作用域无效')
+        if plan and scope!='free':
+            with big_lock:
+                plan['scope']=put(freeze_mask(d))
+                plan['inverse']=scope=='outside'
+        s['warp']=plan
+        if 'panel' in body:s['panel']=body['panel']
+        elif not plan:s['panel']=DEFAULT_PANEL
+        elif '<WarpEditor' not in s['panel']:s['panel']='<WarpEditor />\n'+s['panel']
+    elif op=='reset':
+        s=store.State(master=m['master'],xmp=m.get('xmp'),protection=s['protection']).model_dump()
+    elif op=='ui':
+        from .bridge import publish_text
+        publish_text(d,body,fingerprint)
+        return get(doc)
+    elif op=='stroke':s['mask']['strokes'].append(body['stroke'])
+    elif op in ('segment','refine','matte'):
+        key=put(render(d,2048)) if s.get('warp') or s['points'] or s['layers'] or s['custom'] else s['master']
+        kind=body.get('kind','person')
+        if op in ('refine','matte'):
+            with big_lock:
+                a=freeze_mask(d)
+                asset=(vision.matte if op=='matte' else vision.refine)(key,a)
+                s['mask']=Mask(asset=asset,label='ViTMatte' if op=='matte' else '导向滤波').model_dump()
+        elif kind=='hq':
+            points=body.get('points',[])
+            if len(points)>64 or any(not(0<=x<=1 and 0<=y<=1 and z in [0,1]) for x,y,z in points):raise ValueError('提示点需为 0 到 1 的归一坐标')
+            box=body.get('box')
+            if box and not (len(box)==4 and 0<=box[0]<box[2]<=1 and 0<=box[1]<box[3]<=1):raise ValueError('选框需为归一化的左上和右下坐标')
+            asset=vision.sam(key,points,box)
+        else:asset=vision.mp_data(key,'region',kind)
+        if op=='segment':
+            if not body.get('keep',True):s['mask']=Mask().model_dump()
+            s['mask'].update(asset=asset,label=label)
+    elif op=='clear_mask':
+        s['mask']=Mask().model_dump()
+        s['tone'].update(localEV=0,localSat=0)
+    elif op=='film':
+        from .looks import film
+        kind=body.get('kind')
+        s['look']=dict(asset=film(kind),name={'negative':'暖调负片','chrome':'冷调反转','silver':'黑白银盐'}[kind],strength=body.get('strength',1)) if kind else None
+    elif op=='preset':
+        s['points']+=make_preset(m,s['master'],body['kind'],int(body.get('person',0)))
+    elif op=='fill':
+        if not (s['mask']['strokes'] or s['mask']['asset'] or s['mask']['invert']):raise ValueError('请先建立选区')
+        s['layers'].append(dict(name=label,color=body['color'],mask=deepcopy(s['mask']),opacity=body.get('opacity',1)))
+    elif op=='patch':
+        # A generated patch is accepted only inside the specified mask in document space.
+        x,y,w,h=map(int,body['rect'])
+        if x<0 or y<0 or w<=0 or h<=0 or x+w>m['w'] or y+h>m['h']:raise ValueError('补丁超出文档范围')
+        with big_lock:
+            a=freeze_mask(d)
+            patch=array(body['asset'])
+            if body.get('resize') and patch.ndim==3 and patch.shape[2] in (3,4) and patch.shape[:2]!=(h,w):
+                if abs(patch.shape[1]*h/(patch.shape[0]*w)-1)>.005:raise ValueError('补丁宽高比偏差大于 0.5%，请先对齐')
+                patch=cv.resize(patch,(w,h),interpolation=cv.INTER_AREA if patch.shape[1]>w else cv.INTER_CUBIC)
+            if patch.shape not in ((h,w,3),(h,w,4)) or patch.dtype!=np.uint16:raise ValueError('候选图与授权区域的分辨率不同')
+            if patch.shape[2]==4:
+                a[y:y+h,x:x+w]=cv.multiply(a[y:y+h,x:x+w],patch[:,:,3],scale=1/65535.)
+                patch=patch[:,:,:3]
+            z=np.zeros((m['h'],m['w'],3),'uint16');z[y:y+h,x:x+w]=patch
+            mat=np.zeros_like(a);mat[y:y+h,x:x+w]=a[y:y+h,x:x+w]
+            if not mat.any():raise ValueError('补丁和当前蒙版没有交集')
+            s['layers'].append(dict(name=label,rgb=put(z),mask=Mask(asset=put(mat),label='限定选区').model_dump()))
+    elif op=='protect':
+        if s['protection']:raise Conflict('请先解除当前保护区')
+        with big_lock:
+            a=freeze_mask(d);s['protection']=dict(mask=put(a),rgb=put(render(d,0)))
+    elif op=='unlock':s['protection']=None
+    elif op=='develop':
+        stack=body.get('stack',[])
+        if len(stack)>64 or any(set(x)-{'operation','params','multi_priority','enabled'} or not re.fullmatch('[a-z0-9_]+',x['operation']) for x in stack):raise ValueError('无效显影参数')
+        src=Path(m['path'])
+        if filehash(src)!=m['hash']:raise ValueError('原片指纹已变化，拒绝重算')
+        with big_lock:
+            recipe=body.get('xmp')
+            if recipe and filehash(sidecar(recipe))!=recipe:raise ValueError('配方已变化')
+            data,recipe_id=dark_master(src,stack,sidecar(recipe) if recipe else None)
+            if data.shape[:2]!=(m['h'],m['w']):raise ValueError('输出尺寸变化，请在新工程处理几何变换')
+            s.update(dt=stack,master=put(data),xmp=recipe_id)
+    elif op=='custom':
+        meta=body['operation']
+        if meta is not None:
+            k=safe_id(meta['hash'])
+            if not (ROOT/'.runtime/trusted'/k).is_file():raise ValueError('算法未经本机确认')
+            meta={'hash':k,'params':{k:float(v) for k,v in meta['params'].items()}}
+        s.update(custom=meta,panel=body.get('panel',DEFAULT_PANEL))
+        test=clean_preview(d,{'panel':s['panel']})
+        render(test,400)
+    elif op not in ('undo','redo','goto','pause'):raise ValueError('未知操作')
+    if op in ('design','reset','custom') or 'panel' in (body.get('patch') or {}):
+        s['panelKey']=__import__('uuid').uuid4().hex
+    commit(doc,base,actor,label,s,op,body.get('target'),rid,fingerprint,body.get("event"))
+    return get(doc)

@@ -1,0 +1,37 @@
+export type Language='zh'|'en'
+const saved=localStorage.getItem('forge.language')
+export let lang:Language=saved==='en'||saved==='zh'?saved:navigator.language.startsWith('zh')?'zh':'en'
+export function setLanguage(next:Language){
+  lang=next
+  document.documentElement.lang=lang==='zh'?'zh-CN':'en'
+  localStorage.setItem('forge.language',lang)
+}
+document.documentElement.lang=lang==='zh'?'zh-CN':'en'
+const en:Record<string,string>={
+'待 Codex 领取':'Waiting for Codex','待领取':'Queued','处理中':'Running','已完成':'Done','未完成':'Failed','已取消':'Cancelled','已过期':'Outdated','面板设计':'Panel design',
+'发给 Codex':'Ask Codex','继续调整':'Refine','生成智能面板':'Design panel with Codex','发送':'Send','请检查 Codex 登录':'Check Codex sign-in','重试':'Retry','隐藏回执':'Dismiss','取消请求':'Cancel request',
+'说明':'Details','画布锚点':'On-image pins','由 Codex 设计':'Ask Codex','jaw':'Jaw','chin':'Chin','cheeks':'Cheeks','soft':'Soft outline','lips':'Lips','smile':'Smile','mouth':'Mouth','waist':'Waist','shoulders':'Shoulders',
+'调色':'Color','蒙版':'Mask','修形':'Shape','图层':'Layers','暗房':'Develop','历史':'History','智能':'Smart','专业':'Pro','预设':'Looks',
+'曝光':'Exposure','对比度':'Contrast','高光':'Highlights','阴影':'Shadows','色温':'Temperature','色调':'Tint','饱和度':'Saturation','褪色':'Fade','暗角':'Vignette','局部曝光':'Local EV','局部饱和度':'Local saturation',
+'明度分布':'Luminance','当前照片的明度分布':'Luminance histogram','影调预设':'Tone presets','原图':'Original','山岚':'Mist','琥珀':'Amber','银盐':'Silver','青屿':'Island','柔光':'Glow',
+'照片已在另一端更新，未提交的预览已取消':'Photo updated elsewhere. Draft cleared.','智能面板已更新':'Panel updated','导入':'Import','正在导出':'Exporting','工作室':'Studio','离线':'Offline','已接管':'Paused','已保存 · V':'Saved · V','已连接':'Connected',
+'撤销 (Ctrl Z)':'Undo (Ctrl Z)','重做 (Ctrl Shift Z)':'Redo (Ctrl Shift Z)','恢复 Agent 写入':'Resume agent writes','暂停 Agent 写入并接管':'Pause agent writes','恢复':'Resume','接管':'Pause','导入照片':'Import photos','导出':'Export','导出当前版本':'Export current version',
+'分享用 · sRGB':'Web · sRGB','RGB 16 位':'16-bit RGB','16 位 · 嵌入 ICC':'16-bit · ICC','透明抠图':'Cutout','PNG · 当前选区':'PNG · Selection','灰度 PNG 16 位':'Grayscale PNG 16-bit','已保存':'Saved','下载副本':'Download copy','关闭提示':'Dismiss','打开照片开始编辑':'Open a photo','支持 JPEG、TIFF、PNG 与相机 RAW':'JPEG, TIFF, PNG and camera RAW','从本机导入':'Import from device',
+'添加控制点':'Add pin','胶片模拟':'Film simulation','暖调负片':'Warm negative','冷调反转':'Cool slide','黑白银盐':'Silver B&W','移除 LUT':'Remove LUT','载入 .cube':'Load .cube','胶片强度':'Film strength','关闭差异':'Hide changes','方案差异':'Difference','对比原片':'Compare original','原尺寸观察':'Actual pixels','编辑蒙版':'Edit mask','编辑控制点':'Edit pins','还原影调':'Reset tone','智能面板':'Smart panel','基础调色':'Basic adjustments','重置影调':'Reset tone','影调':'Tone','色彩':'Color','质感':'Texture',
+'选区与蒙版':'Selection & mask','笔':'strokes','显示选区':'Show selection','叠加':'Overlay','HQ-SAM 点选':'HQ-SAM points','加入点':'Include','排除点':'Exclude','平移':'Pan','撤点':'Undo point','生成选区 ·':'Select ·','人像分区':'Portrait regions','人物':'Person','头发':'Hair','脸部':'Face','服饰':'Clothes','皮肤':'Skin','配饰':'Details','手工修正':'Refine','补选':'Add','擦除':'Erase','画笔半径':'Brush radius','羽化':'Feather','反选':'Invert','优化边缘':'Refine','清空':'Clear','ViTMatte 精细抠图':'ViTMatte edges','局部调色':'Local color','解除保护':'Unlock','锁定选区内的像素':'Lock selected pixels','空白':'Empty','导向滤波':'Guided filter',
+'局部修形':'Reshape','拖动形变':'Warp','人像预设':'Portrait','脸型':'Face','嘴型':'Mouth','体型':'Body','舒展肩线':'Open shoulders','收拢腰线':'Waist','上扬嘴角':'Smile','饱满唇形':'Fuller lips','收窄唇宽':'Lip width','收拢下颌':'Jawline','调整下巴':'Chin','收窄面颊':'Cheeks','柔和轮廓':'Soft contour','识别身体':'Find body','识别人脸':'Find faces','识别到':'Found','个人体':' bodies','张面孔':' faces','控制点 ·':'Pins ·','控制点':'pins','手动控制点':'Manual pin','影响半径':'Radius','水平位移':'Horizontal','垂直位移':'Vertical','删除当前点':'Delete pin','恢复原始形态':'Reset shape',
+'图层合成':'Layers','选取填充色':'Fill color','添加填充':'Add fill','导入补丁':'Add patch','建立选区':'Make selection','合成顺序':'Stack','删除图层':'Delete layer','混合模式':'Blend mode','正常':'Normal','滤色':'Screen','正片叠底':'Multiply','上移':'Move up','下移':'Move down','不透明度':'Opacity','显影底图':'Developed base','关闭差异图':'Hide changes','查看局部变化 ×4':'Changes ×4','颜色填充':'Color fill',
+'darktable 显影':'darktable','重新显影':'Develop again','曝光模块':'Exposure','使用当前曝光重新显影':'Develop at this exposure','导出显影配方 XMP':'Export XMP','当前配方':'Recipe','显影模块':'Modules','默认':'Default','照片信息':'Photo info','图像尺寸':'Size','相机':'Camera','传感器宽度':'Sensor width','传感器高度':'Sensor height','黑电平':'Black level','白电平':'White level',
+'版本历史':'History','手动':'Manual','原片':'Original','还原初始状态':'Restore original','打开本地图库':'Open library','图库':'Library','上一张':'Previous','下一张':'Next','图层 ·':'layers ·','· 已锁定':'· Locked',
+'照片图库':'Photo library','本地图库':'Library','张':'photos','关闭图库':'Close library','照片目录':'Folders','全部目录':'All folders','搜索文件名':'Search files','没有找到匹配的照片':'No matching photos','还没有照片目录。可从本机导入，或用 pc.cmd index 登记照片目录。':'Import photos or add a folder with pc.cmd index.','导入本机文件':'Import from device','上一页':'Previous page','下一页':'Next page','正在打开':'Opening',
+'正在读取照片…':'Loading photo…','正在处理':'Processing','更新预览':'Preview','拖动分界线':'Drag to compare','方案差异 ×6':'Difference ×6','原尺寸采样':'Original pixels','差异 ×4':'Difference ×4','缩小':'Zoom out','放大':'Zoom in','原尺寸局部':'Actual pixels','适应画布':'Fit','对比':'Compare',
+'停用方案':'Disable plan','启用方案':'Enable plan','锚点 ·':'pins ·','位移场 ·':'fields ·','保护区':'locks','· 选区外':'· Outside','· 选区内':'· Inside','采用建议':'Apply suggestion','归零':'Zero','定位 ·':'Find ·','隐藏布点':'Hide pins','查看布点':'Show pins','编辑方案细节':'Plan detail','选择分项，微调锚点':'Fine-tune pins','选取锚点':'Select pin','锚点':'Pin','横向偏移':'Offset X','纵向偏移':'Offset Y','水平半径':'Radius X','垂直半径':'Radius Y','旋转角度':'Rotation','衰减指数':'Falloff',
+'计算设备':'Compute','关闭设备信息':'Close devices','等待首次渲染':'Awaiting first render','像素引擎':'Pixel engine','尚未运行':'Idle','底图显存缓存':'GPU cache','尚未显影':'Idle','推理 · 首选':'Inference · Preferred','HQ-SAM 编码':'HQ-SAM encoder','HQ-SAM 解码':'HQ-SAM decoder','未加载':'Idle','读取中…':'Loading…',
+'导入原片':'Import','切换版本':'Change version','调整参数':'Adjust','下颌与下巴的衔接':'Jawline & chin','画面左侧轮廓':'Left contour','画面右侧轮廓':'Right contour','下巴弧线':'Chin arc','左侧下颌角':'Left jaw','右侧下颌角':'Right jaw','左侧过渡':'Left transition','右侧过渡':'Right transition','选区曝光':'Mask exposure','选区饱和度':'Mask saturation','局部检查':'Inspect','修正人物分区':'Refine person','手动添加控制点':'Add a pin','恢复初始照片':'Restore original',
+'本地服务暂不可用':'Local service unavailable','会话已失效，请刷新页面':'Session expired. Refresh the page.','已有更新，请重新读取工程':'Reload the latest version','版本已更新或已接管':'Updated or paused','版本已更新，请重新观察':'Version changed. Refresh and try again.','用户已接管或锁定':'Paused or locked'
+}
+export function tr(s:string):string{
+ if(!s||lang==='zh')return s
+ const key=s.trim()
+ return Object.hasOwn(en,key)?s.replace(key,en[key]):s
+}

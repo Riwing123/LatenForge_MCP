@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="26" viewBox="0 0 120 26" role="img" aria-label="Codex · MCP">
+  <title>Codex · MCP</title>
+  <path fill="#46474c" d="M0 0h63v26H0z"/><path fill="#146e70" d="M63 0h57v26H63z"/>
+  <g fill="#fff" font-family="Segoe UI,Arial,Microsoft YaHei,sans-serif" text-anchor="middle" font-size="13" letter-spacing="0">
+    <text x="31.5" y="18" font-weight="500">Codex</text>
+    <text x="91.5" y="18" font-weight="700">MCP</text>
+  </g>
+</svg>

@@ -1,0 +1,46 @@
+{
+  "id": "jaw",
+  "label": {"zh": "下颌轮廓", "en": "Jawline"},
+  "viewBox": [0, 0, 240, 134],
+  "nodes": [
+    {"x": 29, "y": 14},
+    {"x": 32, "y": 38},
+    {"x": 41, "y": 55},
+    {
+      "x": 49, "y": 66, "label": {"zh": "左侧", "en": "Left"},
+      "bx": "warp.left", "sx": 18, "minX": -1, "maxX": 1.5, "stepX": 0.01
+    },
+    {"x": 64, "y": 84},
+    {"x": 90, "y": 103},
+    {
+      "x": 120, "y": 103, "label": {"zh": "下巴", "en": "Chin"},
+      "by": "warp.curve", "sy": 12, "minY": -1, "maxY": 1.5, "stepY": 0.01
+    },
+    {"x": 150, "y": 103},
+    {"x": 176, "y": 84},
+    {
+      "x": 191, "y": 66, "label": {"zh": "右侧", "en": "Right"},
+      "bx": "warp.right", "sx": -18, "minX": -1, "maxX": 1.5, "stepX": 0.01
+    },
+    {"x": 199, "y": 55},
+    {"x": 208, "y": 38},
+    {"x": 211, "y": 14},
+    {"x": 49, "y": 66},
+    {"x": 120, "y": 103},
+    {"x": 191, "y": 66},
+    {"x": 80, "y": 66},
+    {"x": 160, "y": 66},
+    {"x": 120, "y": 15},
+    {"x": 120, "y": 122},
+    {"x": 98, "y": 51},
+    {"x": 142, "y": 59}
+  ],
+  "shapes": [
+    {"kind": "bezier", "points": [0, 1, 2, 13, 4, 5, 14, 7, 8, 15, 10, 11, 12], "dashed": true, "muted": true},
+    {"kind": "line", "points": [18, 19], "dashed": true, "muted": true},
+    {"kind": "ellipse", "points": [20, 21], "muted": true},
+    {"kind": "arrow", "points": [13, 16], "muted": true},
+    {"kind": "arrow", "points": [15, 17], "muted": true},
+    {"kind": "bezier", "points": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]}
+  ]
+}

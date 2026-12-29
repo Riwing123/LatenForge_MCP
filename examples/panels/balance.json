@@ -1,0 +1,29 @@
+{
+  "id": "balance",
+  "label": {"zh": "明暗平衡", "en": "Balance"},
+  "viewBox": [0, 0, 240, 126],
+  "nodes": [
+    {"x": 12, "y": 13},
+    {"x": 228, "y": 113},
+    {"x": 12, "y": 63},
+    {"x": 228, "y": 63},
+    {"x": 66, "y": 13},
+    {"x": 66, "y": 113},
+    {"x": 174, "y": 13},
+    {"x": 174, "y": 113},
+    {
+      "x": 66, "y": 63, "label": {"zh": "阴影", "en": "Shadows"},
+      "by": "tone.shadows", "sy": -0.5, "minY": -100, "maxY": 100, "stepY": 1
+    },
+    {
+      "x": 174, "y": 63, "label": {"zh": "高光", "en": "Highlights"},
+      "by": "tone.highlights", "sy": -0.5, "minY": -100, "maxY": 100, "stepY": 1
+    }
+  ],
+  "shapes": [
+    {"kind": "grid", "points": [0, 1], "divisions": 4, "muted": true},
+    {"kind": "line", "points": [4, 5], "muted": true, "dashed": true},
+    {"kind": "line", "points": [6, 7], "muted": true, "dashed": true},
+    {"kind": "polyline", "points": [2, 8, 9, 3]}
+  ]
+}

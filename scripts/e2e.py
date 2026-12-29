@@ -1,0 +1,126 @@
+"""Requires a running scripts.qaserver on port 7927 and system Playwright with Chrome."""
+from pathlib import Path
+import json,time,sys
+from playwright.sync_api import sync_playwright,expect
+from photocore import Studio,ROOT
+s=Studio(7927)
+assert Path(s.request('doctor')['project']).resolve()==ROOT/'.runtime/Qa.pcore'
+row=s.docs()[0];k=row['id'];at=lambda:s.get(k)
+if not s.catalog(q=row['name'])['items']:
+    import shutil
+    sample=ROOT/'.runtime'/'qa-sources'
+    sample.mkdir(exist_ok=True)
+    target=sample/Path(row['name']).name
+    if not target.exists():shutil.copyfile(row['path'],target)
+    s.index(sample)
+def edit(op,**kw):return s.edit(k,at()['rev'],op,**kw)
+if not at()['paused']:edit('reset')
+with sync_playwright() as pw:
+    b=pw.chromium.launch(channel='chrome',headless=True)
+    p=b.new_page(locale='zh-CN',viewport={'width':1440,'height':900})
+    p.set_default_timeout(34000)
+    errors=[]
+    p.on('pageerror',lambda e:errors.append(str(e)))
+    p.on('response',lambda res:print('HTTP',res.status,res.url,flush=True) if res.status>=400 else None)
+    btn=lambda text:p.get_by_role('button',name=text,exact=True)
+    def shot(name):p.screenshot(path=str(ROOT/'.runtime'/('qa-'+name+'.jpg')),type='jpeg',quality=86)
+    def step(text):
+        print(text,flush=True);btn(text).click()
+    def saved(rev=None):
+        if rev is None:rev=at()['rev']
+        expect(p.locator('.stamp')).to_have_text('已保存 · V'+str(rev),timeout=40000)
+    def commit(text):
+        n=at()['rev'];step(text);saved(n+1)
+    def slide(label,value):
+        n=at()['rev']
+        bar=p.get_by_role('slider',name=label,exact=True)
+        bar.fill(str(value));bar.press('Tab');saved(n+1)
+    try:
+        p.goto('http://127.0.0.1:7927/')
+        p.locator('.frame img').first.wait_for()
+        if at()['paused']:commit('恢复');edit('reset')
+        saved()
+        p.get_by_title('打开本地图库').click()
+        p.get_by_placeholder('搜索文件名').fill(row['name'])
+        p.locator('.contact button').first.wait_for()
+        p.locator('.contact button').filter(has_text=row['name']).click()
+        p.locator('.library').wait_for(state='detached')
+        saved()
+        slide('曝光',.45);assert at()['state']['tone']['ev']==.45
+        n=at()['rev'];p.keyboard.press('Control+z');saved(n+1);assert at()['state']['tone']['ev']==0
+        p.keyboard.press('Control+Shift+z');saved(n+2)
+        slider=p.get_by_role('slider',name='曝光',exact=True).bounding_box()
+        n=at()['rev']
+        frames=set()
+        x=slider['x']+slider['width']*.57;y=slider['y']+slider['height']/2
+        p.mouse.move(x,y);p.mouse.down()
+        for i in range(20):
+            p.mouse.move(x+i*2,y)
+            p.wait_for_timeout(24)
+            frames.add(p.locator('.frame img').first.get_attribute('src'))
+        p.mouse.up()
+        saved(n+1);print('drag frames',len(frames))
+        assert len(frames)>1
+        step('1:1');p.get_by_text('原尺寸采样').wait_for()
+        p.get_by_title('适应画布').click();step('对比');p.locator('.split').wait_for();step('对比')
+        step('蒙版')
+        preview=p.locator('.frame').bounding_box()
+        x=preview['x']+.47*preview['width'];y=preview['y']+.55*preview['height']
+        p.mouse.click(x,y);commit('生成选区 · 1')
+        assert at()['state']['mask']['asset']
+        step('补选');n=at()['rev'];p.mouse.move(x,y);p.mouse.down();p.mouse.move(x+19,y+19,steps=8);p.mouse.up();saved(n+1)
+        assert len(at()['state']['mask']['strokes'])==1
+        commit('头发');commit('优化边缘');commit('ViTMatte 精细抠图');shot('hair')
+        step('图层');commit('添加填充')
+        slide('不透明度',43);p.get_by_label('混合模式').select_option('multiply')
+        p.wait_for_timeout(300);assert at()['state']['layers'][0]['mode']=='multiply'
+        step('修形');commit('收拢下颌')
+        expect(p.get_by_text('控制点 · 2')).to_be_visible()
+        p.get_by_text('原尺寸采样').wait_for();shot('face')
+        slide('水平位移',5);assert at()['state']['points'][0]['dx']==5
+        step('体型');commit('舒展肩线')
+        assert len(at()['state']['points'])==4
+        step('嘴型');commit('饱满唇形')
+        assert len(at()['state']['points'])==6
+        step('接管');expect(p.locator('.stamp')).to_have_text('已接管')
+        try:edit('reset')
+        except ValueError as e:assert '接管' in str(e)
+        else:raise AssertionError('agent should have been paused')
+        commit('恢复')
+        step('调色')
+        edit('ui',mode='replace',text=(ROOT/'examples/portrait.panel').read_text(encoding='utf8'))
+        saved();btn('修正人物分区').wait_for()
+        edit('ui',mode='append',text='<Slider bind="points.0.dx" label="下颌左" min="-50" max="50" />')
+        saved();slide('下颌左',8);assert at()['state']['points'][0]['dx']==8
+        # A pure layout update arriving during a manual draft must preserve the unsaved value.
+        p.get_by_role('slider',name='选区饱和度').fill('16')
+        edit('ui',mode='append',text='## 试验追加')
+        p.get_by_text('试验追加').wait_for()
+        p.wait_for_timeout(850)
+        assert at()['state']['tone']['localSat']==16
+        edit('ui',mode='append',text='## 新工具'+chr(10)+'<Slider bind="tone.temp" label="新色温" />')
+        saved();slide('新色温',17)
+        assert at()['state']['tone']['temp']==17
+        shot('panel')
+        edit('reset');saved()
+        s.install(k,at()['rev'],ROOT/'examples/curve.py',{'pivot':.4,'lift':0},(ROOT/'examples/curve.panel').read_text(encoding='utf8'))
+        saved();slide('明度偏移',20)
+        assert at()['state']['custom']['params']['lift']==20
+        p.wait_for_timeout(1200);shot('plugin')
+        edit('reset');saved()
+        step('预设');p.locator('.looks img').nth(5).wait_for()
+        commit('暖调负片');slide('胶片强度',55)
+        assert at()['state']['look']['strength']==.55
+        commit('琥珀')
+        p.wait_for_timeout(700);shot('film')
+        step('历史');p.locator('.revision').first.wait_for()
+        step('导出');p.locator('.menu button').first.click()
+        p.locator('.toast a').wait_for()
+        step('调色');p.get_by_title('下一张').click()
+        expect(p.locator('.source')).to_contain_text(s.docs()[1]['name'])
+        p.reload();expect(p.locator('.source')).to_contain_text(s.docs()[1]['name'])
+        assert not errors,errors
+        print('PASS Web UI + API + dynamic worker',flush=True)
+    except:
+        shot('error');print(errors,p.locator('body').inner_text()[-600:],flush=True);raise
+    finally:b.close()

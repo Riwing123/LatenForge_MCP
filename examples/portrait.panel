@@ -1,0 +1,13 @@
+## 轮廓与细节
+<PointEditor label="检查下颌控制点" />
+<CropView label="查看原尺寸细节" />
+<CompareView />
+## 局部调整
+<MaskEditor label="修正人物分区" />
+<Slider bind="mask.feather" label="过渡半径" min="0" max="120" unit="px" />
+<Slider bind="tone.localEV" label="选区曝光" min="-3" max="3" step="0.05" unit="EV" />
+<Slider bind="tone.localSat" label="选区饱和度" />
+## 整体影调
+<Slider bind="tone.ev" label="曝光" min="-3" max="3" step="0.05" unit="EV" />
+<Slider bind="tone.highlights" label="高光" />
+<Slider bind="tone.shadows" label="阴影" />

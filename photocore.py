@@ -1,0 +1,152 @@
+"""PhotoCore local SDK and CLI. All writes carry the observed revision number."""
+import sys,json,os,uuid,hashlib,argparse,shutil
+from pathlib import Path
+from urllib.parse import urlencode
+import http.client, urllib.parse
+ROOT=Path(__file__).resolve().parent
+class Studio:
+    def __init__(self,port=None):
+        self.port=port or int(os.getenv('PHOTOCORE_PORT','7926'))
+        self.url=f'http://127.0.0.1:{self.port}/api/'
+    def request(self,path,body=None,files=None):
+        token=(ROOT/f'.runtime/agent-{self.port}.key').read_text().strip()
+        if files:
+            import httpx
+            with httpx.Client(trust_env=False,timeout=300) as c:
+                r=c.post(self.url+path,headers={'X-Agent':token},files=files)
+                if not r.is_success:raise ValueError(r.text)
+                return r.json()
+        c=http.client.HTTPConnection('127.0.0.1',self.port,timeout=300)
+        try:
+            data=None if body is None else json.dumps(body,allow_nan=False).encode()
+            c.request('GET' if body is None else 'POST','/api/'+path,data,{'X-Agent':token,'Content-Type':'application/json'})
+            r=c.getresponse()
+            payload=r.read()
+            if r.status!=200:raise ValueError(payload.decode('utf8',errors='replace'))
+            return json.loads(payload) if 'json' in r.getheader('content-type','') else payload
+        finally:c.close()
+    def docs(self):return self.request('docs')
+    def index(self,path,recursive=False):return self.request('catalog/index',dict(folder=str(Path(path).resolve()),recursive=recursive))
+    def catalog(self,**options):return self.request('catalog?'+urlencode(options))
+    def open_source(self,key):return self.request('catalog/open/'+key,{})
+    def link(self,path):return self.request('link',{'path':str(Path(path).resolve())})
+    def get(self,doc):return self.request('doc/'+doc)
+    def edit(self,doc,base,op='edit',title=None,**kwargs):
+        body={'base':base,'op':op,'title':title or op,'request':uuid.uuid4().hex,**kwargs}
+        return self.request('change/'+doc,body)
+    def connect(self,thread=''):
+        """Bind a Codex session UUID until shutdown, or disconnect with an empty string."""
+        return self.request('bridge/thread',dict(thread=thread))
+    def apply_event(self,event,operation,receipt=''):
+        """Commit one operation and its receipt atomically at the originally observed revision."""
+        if {'base','request','event'} & operation.keys():raise ValueError('Reserved operation keys')
+        ticket=dict(id=event['id'],lease=event['lease'],receipt=receipt)
+        return self.edit(event['doc'],event['rev'],event=ticket,**operation)
+    def contexts(self):return self.request('bridge/contexts')
+    def events(self,doc):return self.request('bridge/recent/'+doc)
+    def next_event(self,kind='edit',key='',doc='',wait=0):
+        return self.request('bridge/claim',dict(kind=kind,key=key,doc=doc,wait=wait))
+    def finish(self,event,receipt='',status='done',panel=None):
+        return self.request('bridge/finish',dict(id=event['id'],lease=event['lease'],status=status,receipt=receipt,panel=panel))
+    def panel(self,d,scenes,text=None):
+        return self.edit(d['meta']['id'],d['rev'],'ui',text=d['panelText'] if text is None else text,
+                         mode='replace',scenes=scenes,panelRev=d['panelRev'])
+    def pixels(self,doc,rect,source='current',**opts):
+        """Read an unscaled ROI as a contiguous 16-bit RGB (or single-channel) array."""
+        import numpy as np,cv2
+        data=self.view(doc,rect=rect,source=source,format='png',**opts)
+        a=cv2.imdecode(np.frombuffer(data,np.uint8),cv2.IMREAD_UNCHANGED)
+        return a[:,:,::-1].copy() if a.ndim==3 else a
+    def view(self,doc,**params):return self.request('view/'+doc,params)
+    def raw(self,doc,mode='inspect',**kw):return self.request('raw/'+doc+'?'+urlencode(dict(mode=mode,**kw)))
+    def landmarks(self,doc,kind='face',pixels=True):
+        if kind not in ('face','pose'):raise ValueError('face or pose')
+        m=self.get(doc)['meta']
+        points=self.request('landmarks/'+doc+'?kind='+kind)
+        if not pixels:return points
+        return [[[x*m['w'],y*m['h']] for x,y in person] for person in points]
+    def field(self,xy,rect):
+        """Register a dense or sparse sampled displacement grid, measured in full document pixels."""
+        import numpy as np
+        xy=np.ascontiguousarray(xy,dtype='<f4')
+        if xy.ndim!=3 or xy.shape[2]!=2:raise ValueError('expected [height,width,2]')
+        h,w=xy.shape[:2]
+        key=self.request(f'field?width={w}&height={h}',files={'file':('motion.f32',xy.tobytes())})['asset']
+        return dict(asset=key,rect=list(rect))
+    def design(self,doc,base,plan,scope='free',panel=None):
+        args=dict(plan=plan,scope=scope)
+        if panel is not None:args['panel']=panel
+        return self.edit(doc,base,'design',plan['title'] if plan else '移除自主修形',**args)
+    def tune(self,doc,base,**values):
+        return self.edit(doc,base,'edit','调整自主修形',patch={'values':values})
+    def prepare(self,doc,base,rect=None,padding=128):
+        return self.request('prepare/'+doc,dict(base=base,rect=rect,padding=padding))
+    def patch(self,doc,base,path,rect,title='生成候选',resize=False):
+        state=self.get(doc)
+        if state['paused'] or state['rev']!=base:raise ValueError('请检查接管状态和文档版本')
+        with open(path,'rb') as f:
+            asset=self.request('upload?patch=true',files={'file':(Path(path).name,f)})['asset']
+        return self.edit(doc,base,'patch',title,rect=rect,asset=asset,resize=resize)
+    def export(self,doc,fmt='tif',head=None):return self.request('export/'+doc,dict(format=fmt,head=head))
+    def install(self,doc,base,script,params,panel):
+        """Only call this on locally reviewed Python. Worker has ordinary user rights."""
+        data=Path(script).read_bytes()
+        digest=hashlib.sha256(data).hexdigest()
+        target=Path(self.request('doctor')['project'])/'operations'
+        target.mkdir(exist_ok=True)
+        script=target/(digest+'.py')
+        script.write_bytes(data)
+        stamp=ROOT/'.runtime/trusted'/digest
+        stamp.parent.mkdir(exist_ok=True);stamp.touch()
+        return self.edit(doc,base,'custom','安装本地算法',operation={'hash':digest,'params':params},panel=panel)
+def main():
+    ap=argparse.ArgumentParser(description='PhotoCore CLI. Use @file.json for a JSON body.')
+    ap.add_argument('action',choices=['docs','doctor','link','get','history','edit','view','raw','face','pose','export','panel','patch','install','index','catalog','open','prepare','design','tune','field','contexts','events','claim','finish','canvas','connect','disconnect'])
+    ap.add_argument('target',nargs='?',default='')
+    ap.add_argument('arg',nargs='?',default='')
+    ap.add_argument('--out');ap.add_argument('--base',type=int)
+    ap.add_argument('--recursive',action='store_true')
+    ap.add_argument('--file');ap.add_argument('--panel');ap.add_argument('--trust-code',action='store_true')
+    a=ap.parse_args();s=Studio();d=a.target;k=a.action
+    def obj():return json.loads(Path(a.arg[1:]).read_text(encoding='utf-8-sig') if a.arg.startswith('@') else a.arg or '{}')
+    if k in ('edit','panel','patch','prepare','install','design','tune') and a.base is None:ap.error('write requires --base REV')
+    if k in ('docs','doctor'):out=s.request(k)
+    elif k=='connect':
+        if not d:ap.error('Pass an explicit thread UUID')
+        out=s.connect(d)
+    elif k=='disconnect':out=s.connect()
+    elif k=='contexts':out=s.contexts()
+    elif k=='events':out=s.events(d)
+    elif k=='claim':out=s.next_event(key=d,**obj())
+    elif k=='finish':out=s.request('bridge/finish',dict(id=d,**obj()))
+    elif k=='canvas':out=s.panel(s.get(d),obj())
+    elif k=='link':out=s.link(d)
+    elif k=='catalog':out=s.catalog(q=d,**obj())
+    elif k=='index':out=s.index(d,a.recursive)
+    elif k=='open':out=s.open_source(d)
+    elif k=='get':out=s.get(d)
+    elif k=='history':out=s.request('history/'+d)
+    elif k=='raw':out=s.raw(d,a.arg or 'inspect')
+    elif k in ('pose','face'):out=s.request('landmarks/'+d+'?kind='+k)
+    elif k=='export':out=s.export(d,a.arg or 'tif')
+    elif k=='panel':out=s.edit(d,a.base,'ui','智能面板',text=Path(a.file).read_text(encoding='utf-8-sig'),mode=a.arg or 'append')
+    elif k=='edit':out=s.edit(d,a.base,**obj())
+    elif k=='view':out=s.view(d,**obj())
+    elif k=='design':out=s.design(d,a.base,**obj())
+    elif k=='tune':out=s.tune(d,a.base,**obj())
+    elif k=='field':
+        import numpy as np
+        out=s.field(np.load(a.file,allow_pickle=False),obj()['rect'])
+    elif k=='prepare':out=s.prepare(d,a.base,**obj())
+    elif k=='patch':out=s.patch(d,a.base,a.file,**obj())
+    elif k=='install':
+        if not a.trust_code:ap.error('review local script and pass --trust-code')
+        out=s.install(d,a.base,a.file,obj(),Path(a.panel).read_text(encoding='utf-8-sig'))
+    if isinstance(out,bytes):
+        if not a.out:ap.error('image requires --out PATH')
+        with open(a.out,'xb') as fp:fp.write(out)
+        print(a.out)
+    else:print(json.dumps(out,ensure_ascii=False,indent=2))
+if __name__=='__main__':
+    try:main()
+    except Exception as e:sys.exit(str(e))

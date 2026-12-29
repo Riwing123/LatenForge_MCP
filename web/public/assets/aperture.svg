@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="Latent Forge">
+  <title>Latent Forge</title>
+  <g id="LF-emblem">
+    <path id="aperture-6" fill="#FCF9F2" fill-rule="evenodd" transform="translate(12 12) scale(1)" d="M55.8004 270.4642A500 500 0 0 1 459.3201 1.6576L392.4846 223.8133L274.2328 370.2183V491.3379Z" />
+    <path id="aperture-5" fill="#FCF9F2" fill-rule="evenodd" transform="translate(12 12) scale(1)" d="M72.533 759.3685A500 500 0 0 1 48.5711 285.0304L274.2328 511.6163V694.312Z" />
+    <path id="aperture-4" fill="#FCF9F2" fill-rule="evenodd" transform="translate(12 12) scale(1)" d="M494.3295 999.9678A500 500 0 0 1 81.1332 773.0396L234.3259 724.314H556.6191V552.6637H712.1341Z" />
+    <path id="aperture-3" fill="#FCF9F2" fill-rule="evenodd" transform="translate(12 12) scale(1)" d="M958.6323 699.1392A500 500 0 0 1 511.5436 999.8667L767.6694 475.1652Z" />
+    <path id="aperture-2" fill="#FCF9F2" fill-rule="evenodd" transform="translate(12 12) scale(1)" d="M911.9075 216.5706A500 500 0 0 1 964.3904 685.3147L640.3221 299.3992Z" />
+    <path id="inset-1" fill="#FCF9F2" fill-rule="evenodd" transform="translate(12 12) scale(1)" d="M370.8093 359.3431L469.8167 330.3425V623.1124H370.8093Z" />
+    <path id="inset-2" fill="#FCF9F2" fill-rule="evenodd" transform="translate(12 12) scale(1)" d="M556.6191 396.6653H704.1933L758.2093 468.4458H556.6191Z" />
+    <path id="aperture-1" fill="#F43E0B" fill-rule="evenodd" transform="translate(12 12) scale(1)" d="M475.6174 0.5949A500 500 0 0 1 902.7394 203.6877L370.8093 362.7879Z" />
+  </g>
+</svg>

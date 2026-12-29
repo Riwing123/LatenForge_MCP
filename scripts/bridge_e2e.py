@@ -1,0 +1,110 @@
+"""Chrome → intent → SDK → document/receipt, and concurrent, data-only panel generation."""
+import json,sys,time,uuid
+from pathlib import Path
+from playwright.sync_api import sync_playwright,expect
+from photocore import ROOT,Studio
+
+s=Studio(7927)
+assert Path(s.request('doctor')['project']).resolve()==ROOT/'.runtime/Qa.pcore'
+doc=s.docs()[0]['id']
+def read():return s.get(doc)
+def scene(name):return json.loads((ROOT/'examples/panels'/(name+'.json')).read_text(encoding='utf8'))
+def poll(test,timeout=12):
+    until=time.monotonic()+timeout
+    while time.monotonic()<until:
+        value=test()
+        if value:return value
+        time.sleep(.15)
+    raise AssertionError('Timed out')
+d=s.edit(doc,read()['rev'],'reset')
+with sync_playwright() as pw:
+    b=pw.chromium.launch(channel='chrome',headless=True)
+    page=b.new_page(locale='zh-CN',viewport={'width':1440,'height':900})
+    page.set_default_timeout(12000)
+    errors=[]
+    page.on('pageerror',lambda e:errors.append(str(e)))
+    page.on('response',lambda r:errors.append((r.url,r.status)) if r.status>=400 else None)
+    button=lambda t:page.get_by_role('button',name=t,exact=True)
+    def saved(v):expect(page.locator('.stamp')).to_contain_text('V'+str(v))
+    def shot(name):page.screenshot(path=str(ROOT/'.runtime'/('bridge-'+name+'.jpg')),type='jpeg',quality=88)
+    try:
+        page.goto(s.url[:-4]+'?doc='+doc)
+        page.locator('.frame img').first.wait_for()
+        saved(d['rev'])
+        assert page.locator('.logo img').evaluate('e=>e.naturalWidth>0')
+        assert page.request.post(s.url+'bridge/claim',data={},headers={'x-pc':'1'}).status==403
+        shot('initial')
+        button('修形').click()
+        button('由 Codex 设计').click()
+        button('收拢下颌').click()
+        prompt='QA '+uuid.uuid4().hex[:8]
+        page.get_by_label('发给 Codex').fill(prompt)
+        button('发送').click()
+        ev=poll(lambda:next((v for v in s.events(doc) if v['prompt']==prompt),None))
+        assert ev['preset']=='jaw' and ev['rev']==d['rev'] and ev['person']==0 and read()['head']==d['head']
+        assert any(c.get('preset')=='jaw' and c['doc']==doc for c in s.contexts())
+        item=s.next_event(key=ev['id'])
+        assert item and not s.next_event(key=item['id'])
+        expect(page.locator('.receipt').first).to_contain_text('处理中')
+        p={'x':d['meta']['w']*.5,'y':d['meta']['h']*.5,'r':500,'dx':0,'dy':0}
+        d=s.apply_event(item,{'patch':{'points':[p]}},'QA · OK')
+        saved(d['rev'])
+        expect(page.locator('.receipt').first).to_contain_text('QA · OK')
+        button('调色').click()
+        overlay={'id':'pin','label':{'zh':'位置','en':'Pin'},'overlay':True,'nodes':[{'x':p['x'],'y':p['y'],'bx':'points.0.dx','by':'points.0.dy'}],'shapes':[]}
+        s.panel(d,[scene('tone'),overlay])
+        pin=page.locator('[data-scene="pin"] .pc-handle')
+        pin.wait_for()
+        bb=pin.bounding_box()
+        x=bb['x']+bb['width']/2;y=bb['y']+bb['height']/2
+        page.mouse.move(x,y);page.mouse.down();page.mouse.move(x+12,y+9,steps=5);page.mouse.up()
+        saved(d['rev']+1)
+        d=read()
+        assert d['state']['points'][0]['dx']>0 and d['state']['points'][0]['dy']>0
+        print('PASS intent, ownership, WebSocket, photo overlay',flush=True)
+        handle=page.locator('[data-scene="tone"] .pc-handle')
+        bb=handle.bounding_box()
+        x=bb['x']+bb['width']/2;y=bb['y']+bb['height']/2
+        page.mouse.move(x,y);page.mouse.down();page.mouse.move(x+24,y-12,steps=6)
+        s.panel(d,[scene('balance')])
+        page.wait_for_timeout(880)
+        assert read()['rev']==d['rev'] and handle.count()==1
+        page.mouse.up();saved(d['rev']+1)
+        page.locator('[data-scene="balance"]').wait_for()
+        d=read()
+        assert d['state']['tone']['temp']>0 and d['state']['tone']['ev']>0
+        button('EN').click()
+        expect(button('Color')).to_be_visible()
+        page.reload();expect(button('Color')).to_be_visible()
+        saved(d['rev']);page.locator('.frame img').first.wait_for();shot('english')
+        for title in ['Mask','Shape','Layers','Develop','History','Color']:
+            button(title).click()
+            assert page.locator('body').evaluate('e=>e.scrollWidth<=innerWidth')
+        button('中').click()
+        print('PASS in-flight layout change, one gesture = one commit, zh/en',flush=True)
+        if '--live' in sys.argv:
+            page.get_by_label('发给 Codex').fill('制作色温与曝光的双轴面板，保留对比度。')
+            button('生成智能面板').click()
+            job=poll(lambda:next((v for v in s.events(doc) if v['kind']=='panel' and v['rev']==d['rev']),None))
+            d=s.edit(doc,d['rev'],patch={'tone':{'contrast':23}})
+            saved(d['rev'])
+            status=poll(lambda:next((v for v in s.events(doc) if v['id']==job['id'] and v['status'] not in ('queued','running')),None),185)
+            assert status['status']=='done',status['receipt']
+            page.locator('[data-scene="pad-0"]').wait_for()
+            out=read()
+            assert (out['head'],out['visual'],out['rev'])==(d['head'],d['visual'],d['rev'])
+            assert out['panelRev']==d['panelRev']+1 and out['state']['tone']['contrast']==23
+            print('PASS live panel_designer with simultaneous edit',flush=True)
+            shot('live')
+        for w,h in [(390,844),(768,960),(1280,720)]:
+            page.set_viewport_size(dict(width=w,height=h))
+            page.wait_for_timeout(350)
+            assert page.locator('body').evaluate('e=>e.scrollWidth<=innerWidth')
+            shot(str(w))
+        assert not errors,errors
+        print('PASS bridge',flush=True)
+    except Exception:
+        print(errors,page.locator('body').inner_text()[:450])
+        shot('error')
+        raise
+    finally:b.close()

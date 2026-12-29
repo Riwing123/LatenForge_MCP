@@ -1,0 +1,119 @@
+# Latent Forge 操作手册
+
+本机照片工作台。浏览器、Codex 和 Python 脚本共享同一份编辑历史。工具可独立调用，面板可以随照片变化。
+
+## 打开
+
+双击 [Start-PhotoCore.cmd](../Start-PhotoCore.cmd) 打开 [本机工作台](http://127.0.0.1:7926/)。重复启动会复用服务。只想启动引擎时运行 `.\Start-PhotoCore.cmd --no-browser`。服务仅监听本机回环地址。关闭网页会保留服务，导出结束后可以运行 `.\Stop-PhotoCore.ps1` 释放进程。
+
+- 左下方「图库」用来筛选已登记目录，底部胶卷显示已打开照片。拖入文件或点击「导入」会保存一份工程内副本。CLI 链接的照片保留原位置。
+- 「调色 → 智能」显示当前照片的面板。「专业」提供通用参数。「预设」可载入标准域 2–65 阶 3D .cube，内置暖调负片、冷调反转、黑白银盐三种自配曲线，未经具体胶片实测标定。
+- 「蒙版」支持 HQ-SAM 加入点和排除点、人物分区、补选、擦除、羽化、局部调色。红色是当前选区。「优化边缘」使用导向滤波。「ViTMatte 精细抠图」推断软边 Alpha。再次分区会保留手绘笔触，想完全重选可先清空。精修会把现有蒙版烘焙为新的灰度底图，旧笔触可在历史里找回。
+- 「锁定选区内的像素」冻结当前合成结果。任何非零 Alpha 都视为受保护，锁定前请检查软边。用户可在同一位置解除保护。右上角「接管」会暂停当前照片的 Agent 写入。
+- 「修形」可在照片上拖动创建局部控制点。脸型、嘴型、体型预设会追加点，各点的半径、方向、位移均可编辑。人脸或姿态定位失败时仍能手动拖动。遮挡、背景直线和多人场景应放大核对。
+- 「图层」提供选区填充、局部候选图、透明度、顺序和正常、滤色、正片叠底三种混合。导入补丁按钮接受等画布尺寸文件，小块回贴可用 SDK。
+- RAW 通过 [darktable 5.8 MCP](https://github.com/darktable-org/darktable/blob/release-5.8.0/src/mcp/README.md) 显影。每次在私有目录内复制输入并建立临时数据库，输出 16 位 PPM。XMP 只包含 darktable 显影部分。更换显影栈会从源文件重建，几何尺寸变化会拒绝写入。
+- 画布滚轮缩放，双击切换原尺寸和适应模式。1:1 按工程坐标读取全分辨率裁片。按反斜杠或「对比」拖动分界。Ctrl+Z 撤销，Ctrl+Shift+Z 重做。历史支持回到分支。非输入控件状态下方向键换片。
+- 导出 JPEG、16 位 PNG、嵌入 sRGB ICC 的 TIFF、16 位灰度选区或 RGBA 抠图。文件保存在 `data/Studio.pcore/exports`，结果提示可再下载一份。每次导出都有独立文件名。JPEG 不适合逐像素一致性验证。
+
+## Codex 自主修形
+
+在「修形」里打开「由 Codex 设计」，选定目标后再点发送箭头。用面板图标可以单独请求布局。参见[交互协议](bridge.md)。
+
+Codex 可在当前对话里按照片设计方案。形变算法、控制项的名称、数量、范围和组合均可随图更换。程序提供坐标、渲染和历史。人脸定位、姿态、分割、现有预设都可选。网页不会在后台运行另一套语言模型，点击「采用建议」只载入当前方案已经写好的数值。
+
+- [人像设计示例](../examples/custom_portrait.py) 在渲染引擎之外定义了四个有方向的椭圆推拉点和一张弧形网格。按画面左右分别调整，保护五官、耳饰。两侧的动作可以不同。实际布点见 [示例参数](../scripts/portrait_fixture.py)，只适用于这张照片。
+- 每个控制项可同时驱动若干 `pulls` 和 `fields`。可用任意计算方法求网格，如轮廓拟合或样条。通过 `s.field(xy, rect)` 登记 float32 网格，格式为 H × W × 2，单张上限 128 MiB。每个输出像素从「位置减位移」处采样，正方向为右和下，单位为全尺寸像素。多项位移合并后从同一底图采样。局部网格用矩形边界，边缘可将位移平滑降为零。
+- `pins` 的核心只抵消本方案的位移，外缘平滑过渡。手动拖动和调色独立。需要固定所有编辑后的 RGB 时可用「锁定选区内的像素」。`s.design` 可选 `scope='inside'` 或 `'outside'`，发布时冻结当前蒙版。默认 `'free'` 可在整张照片上布点。
+- 支持 `<WarpEditor />`、`<WarpDifference />` 和 `<Slider bind="warp.left" />`。方案与面板可并入同一次写入。一个版本持有一套自主方案，追加设计时可向现有方案添加控制项。换方案前注意面板中旧的绑定。
+- CLI 支持 `design`、`field`、`tune`。用 SDK 可只预览，或一次提交整套方案。下例读取当前示例，用一张全分辨率局部预览建议值，默认不会写入版本。
+
+```python
+from photocore import Studio
+s = Studio()
+doc = next(r['id'] for r in s.docs() if s.get(r['id'])['state'].get('warp'))
+d = s.get(doc)
+plan = d['state']['warp']
+values = {c['id']: c['suggested'] for c in plan['controls']}
+png = s.view(doc, head=d['head'], rect=[0, 0, min(768, d['meta']['w']), min(768, d['meta']['h'])], patch={'values': values}, format='png')
+# 在内存中预览新设计可传 patch={'warp': new_plan}
+# d = s.design(doc, d['rev'], new_plan, panel='<WarpEditor />')
+# d = s.tune(doc, d['rev'], **values)
+```
+
+## GPU 加速
+
+点顶栏「计算设备」或运行 `.\pc.cmd doctor` 查看已实际加载的后端、上次用时、底图缓存和错误回退。未运行的模型按需加载。首次初始化和换照片会有额外耗时。
+
+| 路径 | 执行方式 |
+| --- | --- |
+| 位移、调色、LUT、图层 | OpenCL 融合渲染，按显存预算缓存底图。局部位移网格只上传覆盖范围，输出缓冲复用。小图、超预算或设备异常时可走 C++ CPU 路径 |
+| HQ-SAM、ViTMatte | 优先 CUDA。重复点选时保留当前照片的一对特征张量，换图重新绑定。异常时先尝试普通推理，必要时转 CPU |
+| RAW 显影 | darktable 独立 OpenCL 工作进程，记录设备日志。失败可用 CPU 重试，显影参数仍需执行重算 |
+| 其他 | LibRaw 独立读数、MediaPipe、局部网格插值、部分蒙版运算和文件编码在 CPU 运行。外部 Python 算法自行决定设备 |
+
+新环境运行 `.\scripts\bootstrap.ps1 -Cuda` 可选装 [CUDA 依赖](../scripts/cuda-windows.json)，校验后装入工程的 `.runtime\cuda`，不覆盖虚拟环境的 CPU 版本。有关运行库的版本匹配见 [ONNX Runtime CUDA 文档](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html)。启动前设置 `$env:PHOTOCORE_DEVICE='cpu'` 可强制使用 CPU。重启前移除该变量恢复自动。可用 `PHOTOCORE_OPENCL_DEVICE` 筛选像素渲染设备，用 `PHOTOCORE_ORT=cpu|cuda|dml` 指定模型运行环境。可选的 [DirectML](https://onnxruntime.ai/docs/execution-providers/DirectML-ExecutionProvider.html) 需单独安装，本机测试版只用于 HQ-SAM，ViTMatte 使用 CPU。
+
+## 图库与磁盘
+
+在项目目录运行。索引只登记路径、日期、格式和大小。滚动时才解码缩略图，打开某张时才生成 16 位工作底图。单张 4200 万像素 RGB16 约占 240 MiB，历史、保护区、补丁、工作缓存和导出还会占用空间。重复登记同一目录可以刷新索引。
+
+```powershell
+.\pc.cmd doctor
+.\pc.cmd docs
+.\pc.cmd index 'C:\Pictures'
+.\pc.cmd catalog sample
+.\pc.cmd open <图库条目ID>
+.\pc.cmd link 'C:\Pictures\某张照片.jpg'
+```
+
+对其他实际照片目录使用 `.\pc.cmd index 'C:\Pictures\Other' --recursive`。只想看一层时省去递归参数。不要把所有扫描结果一起导入。索引会避开系统目录、工程目录、符号链接和目录联接。某些加密、离线和无权限目录可能不可读。图库登记与编辑工程分开，刷新索引不会删除历史。
+
+默认工程为 `data/Studio.pcore`。SQLite 保存元数据和版本。objects 是按内容寻址的图像和蒙版。cache 包含代理图及模型特征。develop 保存显影配方，exchange 保存显式创建的局部素材包。工程、缓存、模型、日志和测试截图已加入 Git 忽略。工程仍含私人照片、原路径、配方与本机缓存。备份时请连同链接的原片一起保留。
+
+## Codex 与类 MDX 面板
+
+CLI 与 SDK 随工程提供。MCP 通过本地 stdio 桥接，支持查询、编辑、画布和消息工具。无需修改全局配置即可使用 CLI。按需注册时，启动程序指向项目内 `.venv\Scripts\python.exe`，参数为 `mcp_bridge.py` 的绝对路径。先启动工作台。示例路径请按安装位置替换。
+
+```toml
+[mcp_servers.photocore]
+command = 'C:\src\LatenForge_MCP\.venv\Scripts\python.exe'
+args = ['C:\src\LatenForge_MCP\mcp_bridge.py']
+```
+
+编辑按文档 rev 校验，head 指历史节点。版本冲突时先读最新状态。面板通过完整组件块逐次推送，支持替换、追加和按原文替换一个片段。控件只绑定已注册字段，不能执行 JSX、脚本或任意模块。面板更新不改变像素，局部视图按图像内容复用。参考 [人像面板](../examples/portrait.panel)、[曲线面板](../examples/curve.panel) 和 [SDK 实现](../photocore.py)。
+
+```python
+from photocore import Studio
+s = Studio()
+doc = s.docs()[0]['id']
+d = s.get(doc)
+roi = s.view(doc, rect=[300, 250, 768, 768], format='png')
+# 单独更新面板仅改变 panelRev。图片调整使用 rev。
+d = s.edit(doc, d['rev'], 'ui', '追加角色面板', mode='append',
+           text='## 局部检查\n<MaskEditor />\n<CropView />\n<CompareView />')
+d = s.edit(doc, d['rev'], 'segment', '目标', kind='hq', points=[[.4, .5, 1], [.6, .7, 0]])
+d = s.edit(doc, d['rev'], 'stroke', '手工补选',
+           stroke={'kind':'path','mode':'add','path':'M 320 180 L 510 190 C 540 280 420 340 320 180 Z'})
+```
+
+| 用途 | 接口 |
+| --- | --- |
+| 查找与查看 | pc_catalog、pc_open、pc_docs、pc_get、pc_view |
+| 原始数据及定位 | pc_raw、pc_landmarks |
+| 编辑和面板 | pc_edit、pc_panel、pc_design、pc_field、pc_canvas |
+| 双向通信 | pc_connect、pc_contexts、pc_next_event、pc_finish_event、pc_apply_event |
+| 计算设备 | pc_compute |
+| 局部候选与导出 | pc_prepare、pc_candidate、pc_export |
+
+- 观察源可选 current、original、base、diff、warp_diff、mask、overlay。原片视图是导入时的 RGB 底图。rect 是左上角及宽高，单位为正向工程像素，每次最多 1600 万像素。HQ-SAM 的点、框和 MCP 关键点使用 0 到 1 坐标。Python 的 s.landmarks 默认换算成工程像素，pixels=False 保留归一化坐标。SVG 是闭合绝对 M、L、C、Z。蒙版还接受 brush、polygon 和 subtract 模式。
+- `s.raw(doc,'sample',x=0,y=0,w=8,h=8)` 直接走 rawpy/LibRaw，坐标为未旋转的可见传感器区域。inspect、unpack、thumbnail、histogram、clipping 可独立调用。切勿将传感器坐标直接当成画布坐标。
+- 面板组件包括 Slider、PointEditor、CropView、MaskEditor、CompareView、Histogram、Reset。Slider 支持 tone.ev、tone.localEV、mask.feather、points.0.dx、points.0.dy、points.0.r、custom.xxx 等。示例内的任一控件可用本地 API 动态增加。
+- 可审核 [曲线示例](../examples/curve.py) 后调用 `.\pc.cmd install <文档ID> '@examples/params.json' --base <rev> --file examples/curve.py --panel examples/curve.panel --trust-code`。扩展只经本地 SDK 或 CLI 安装，按哈希确认。Python 子进程使用本机用户权限，**没有操作系统沙箱**。只载入自己信任的代码。单次限时 75 秒，输入与输出为同尺寸 RGB uint16。
+- 生成式编辑可通过 `packet=s.prepare(doc,d['rev'])` 得到本地 RGB 局部、灰度蒙版、透明编辑区域和原图坐标。按需在外部图像工具得到结果后，用 `s.patch(doc,packet['base'],path,packet['rect'])` 导入。默认尺寸不符会拒绝，显式 resize=True 仅允许宽高比误差在 0.5% 以内。采用原始蒙版乘以候选 Alpha。迟到的结果不会覆盖新版本。该接口不自行向外部服务发送图片。
+
+## 开发与验证
+
+安装说明见[中文快速开始](../README.zh-CN.md)。
+
+[测试和本地验收](../VALIDATION.md) · [面板与消息](bridge.md)
