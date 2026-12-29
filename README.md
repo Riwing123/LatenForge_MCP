@@ -23,12 +23,21 @@
   </p>
 </div>
 
-Latent Forge lets you adjust the same photograph from a local web editor, Python, the command line and Codex. The PhotoCore engine keeps the original separate and records reversible edits. Choose tools and design controls for each photograph.
+## Why Latent Forge?
 
-- **Work directly on the image.** Use HQ-SAM, refine edges with ViTMatte, correct a mask with your own strokes and check a full-resolution crop.
-- **Design custom shape controls.** Mix oriented pulls, displacement fields and protected regions. Drag a point on the photo or use a custom curve or XY pad in the panel.
-- **Work with Codex.** Send the active document, preset and intent from the editor. A separate panel designer can build controls while editing continues. Panel revisions stay out of image history.
-- **Develop and export.** Use darktable for development, independent LibRaw sensor inspection, 3D LUTs and masked patches. Render on CPU or supported OpenCL hardware. CUDA inference is optional.
+> Bring the left jawline in a little more. The right side is perfect. Keep the earring and the light on the face exactly as they are.
+
+Multimodal models like GPT can read a photograph, reason about light and write a custom warp. Generative tools like ImageGen can fill in a background hidden by a passerby. The tricky part is often the second edit, when you ask for “a little more.”
+
+Regenerating the image can soften fine detail, change a face or replace the very light you waited two hours to capture. Codex can work directly on the original pixels, but rebuilding masks, contours and previews from scratch spends model quota and leaves you with few ways to fine-tune the result yourself.
+
+**Latent Forge lets Codex design an edit for one photograph and gives you the controls to refine it.** The PhotoCore engine preserves the original and records reversible edits. The local web editor, Codex, Python and the command line share one project.
+
+The imaging and inference tools alone integrate [**13 open-source projects**](THIRD_PARTY.md#imaging-projects). Choose the ones that fit the photograph.
+
+- **Reuse proven tools.** Develop RAW files with darktable or inspect sensor data with LibRaw. Start a portrait mask with HQ-SAM, refine hair with ViTMatte and let Codex or your own brush correct the remaining edges.
+- **Turn an idea into a control.** For the jawline adjustment, Codex can move each side independently and protect the earring. A dedicated panel agent can design a curve in the background. Drag the left handle for a live preview and release it to record one edit. The MDX-like panel can also receive a stream of complete components as work continues.
+- **Generate missing content.** To remove a passerby, send a crop and mask to an external tool such as ImageGen. PhotoCore composites the returned candidate locally, preserving pixels outside the mask.
 
 ## Quick start
 
