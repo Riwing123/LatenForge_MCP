@@ -23,42 +23,59 @@
   </p>
 </div>
 
-## Why Latent Forge?
+General-purpose models like GPT have gotten good at editing photos, especially with the return of native multimodal support in newer GPT models. Image generators like image-2.6 can add details the camera never captured.
 
-> Bring the left jawline in a little more. The right side is perfect. Keep the earring and the light on the face exactly as they are.
+Ask an image model to redraw the whole photo, though, and you risk **losing detail or distorting the original**. You might also offend a few old-school photographers. (Kidding. Mostly.) Ask a model to code every edit from scratch and you can **burn through your quota** only to end up with an edit that’s hard to control and even harder to fine-tune.
 
-Multimodal models like GPT can read a photograph, reason about light and write a custom warp. Generative tools like ImageGen can fill in a background hidden by a passerby. The tricky part is often the second edit, when you ask for “a little more.”
+That’s why we built Latent Forge.
 
-Regenerating the image can soften fine detail, change a face or replace the very light you waited two hours to capture. Codex can work directly on the original pixels, but rebuilding masks, contours and previews from scratch spends model quota and leaves you with few ways to fine-tune the result yourself.
+- For **automatic masking**, HQ-SAM selects the subject and ViTMatte picks up fine details like strands of hair.
+- We use **LibRaw to decode RAW files**. Building a RAW pipeline that produces pleasing colors while staying true to the scene takes years of experience. That’s a bit much for me to tackle solo.
+- Use **ImageGen for selective edits** like adding special effects or refining facial features. You can also fill a selected area much as you would with Photoshop’s Generative Fill. PhotoCore blends the result back into your photo using the original mask.
 
-**Latent Forge lets Codex design an edit for one photograph and gives you the controls to refine it.** The PhotoCore engine preserves the original and records reversible edits. The local web editor, Codex, Python and the command line share one project.
+We chose these tools because they worked well for us in everyday use. Latent Forge integrates [**13 open-source projects**](THIRD_PARTY.md#imaging-projects) for imaging and inference. Mix and match them as you see fit.
 
-The imaging and inference tools alone integrate [**13 open-source projects**](THIRD_PARTY.md#imaging-projects). Choose the ones that fit the photograph.
+You’ll find the kind of portrait presets you’d expect in a commercial photo editor. A preset gives the coding agent a starting point. The agent then works out how to edit that particular portrait, so one or two sliders don’t limit what you can ask for.
 
-- **Reuse proven tools.** Develop RAW files with darktable or inspect sensor data with LibRaw. Start a portrait mask with HQ-SAM, refine hair with ViTMatte and let Codex or your own brush correct the remaining edges.
-- **Turn an idea into a control.** For the jawline adjustment, Codex can move each side independently and protect the earring. A dedicated panel agent can design a curve in the background. Drag the left handle for a live preview and release it to record one edit. The MDX-like panel can also receive a stream of complete components as work continues.
-- **Generate missing content.** To remove a passerby, send a crop and mask to an external tool such as ImageGen. PhotoCore composites the returned candidate locally, preserving pixels outside the mask.
+We took a cue from OpenAI’s Intelligent UI. A dedicated agent designs a **custom panel** for each edit and streams its controls into the workspace. You can then fine-tune the result yourself without asking the agent again.
+
+Models like GPT-6.3 can already plan and carry out a photo edit. Latent Forge provides the tools and leaves the workflow open. **The agent decides which tools to use and how to apply them.**
+
+Latent Forge runs on the PhotoCore engine. You can work on the same project in the local web editor, Codex, Python, or the command line. **Your original stays separate**, and each photo can have its own controls and panels.
 
 ## Quick start
 
-For Windows x64, install Python 3.12 with the Windows launcher, Node.js 22.12+ or 24 with npm, a C++20 compiler such as MSYS2 UCRT64 GCC, and PowerShell 7. Run these commands in PowerShell at the repository root.
+On Windows x64, install Python 3.12 with the `py` launcher, Node.js 22.12+ or 24 with npm, PowerShell 7, and a C++20 compiler such as MSYS2 UCRT64 GCC. Run these commands in PowerShell from the repository root.
 
 ```powershell
 .\scripts\bootstrap.ps1
 .\Start-PhotoCore.cmd
 ```
 
-Bootstrap downloads dependencies, darktable and model weights and builds the native library and UI. Add `-Cuda` to bootstrap to install the optional CUDA runtime. The editor opens at [127.0.0.1:7926](http://127.0.0.1:7926/). Import a photo or drag one onto the viewer. Use **EN / 中** to switch language. Stop the service after exports finish with `.\Stop-PhotoCore.ps1`.
+On the first run, the setup script downloads dependencies, darktable, and model weights, then builds the native library and web editor. For CUDA inference, add `-Cuda` to the first command.
 
-### Try the interactive panel
+Open the [local editor](http://127.0.0.1:7926/) and import a photo. Use **EN / 中** in the top bar to switch languages. Once your exports finish, run `.\Stop-PhotoCore.ps1` to stop the service.
 
-Open **Color → Smart** and drag the handle in the Light pad. Press Escape during a drag to cancel. Releasing a changed handle records one edit. **Pro** exposes individual adjustments.
+## Try the interactive panel
 
-To request a new panel, enter a short brief and click the panel icon next to the send arrow. The independent designer requires a signed-in, compatible Codex CLI and can use your account quota. It receives the brief, language, tool, point count and field ranges. The built-in panel path omits photo pixels and filenames. Model calls may transmit the brief and field names to the configured provider.
+1. Open **Color → Smart** and drag the dot to adjust warmth and exposure together. Press Esc while dragging to cancel, or release the mouse button to record one edit.
+2. In **Shape**, turn on **Ask Codex**, pick a portrait preset, add any instructions, and click the send arrow. When an agent picks up the request, it can see the photo revision, active tool, selected person’s index, and preset. With **Ask Codex** off, clicking a preset gives you editable control points right away.
+3. Type “Show the left and right contours on one graph and let me drag both curves.” Click the **panel icon** next to the send arrow. A separate agent designs the panel in the background. Panel updates stay out of the photo’s undo history.
 
-The **arrow** queues an editing request for an agent. **Shape → Ask Codex** selects a portrait preset as intent. A connected agent must claim the request. Automatic notification of a specific conversation requires a separate opt-in and a compatible local Codex daemon. See the [bridge guide](docs/bridge.md).
+To generate a panel, sign in to a compatible version of the Codex CLI. Design requests may use your account quota. The built-in designer receives only your brief, language, tool name, control point count, and field ranges. Keep private information out of the brief and field names, which may go to your model provider.
+
+Editing requests wait in a local queue until an agent claims them. To notify a specific Codex conversation, [link it to the editor](docs/bridge.md#optional-conversation-notification) first. Whether the conversation resumes automatically depends on your local Codex service.
+
+## Tools
+
+- **Develop RAW files and grade color** with darktable, film looks, and 3D LUTs. Use LibRaw to read sensor data directly.
+- **Create masks and composites** with HQ-SAM, ViTMatte, point selections, and brush strokes. Lock pixels, import a patch, and compare lossless previews.
+- **Reshape a portrait** with multiple control points, displacement fields, protected regions, and custom adjustment channels. The agent can design a different warp for each photo.
+- **Check compute status** for CPU and OpenCL processing and see whether supported models are using CUDA for inference.
 
 ### Use the SDK
+
+With the editor running and at least one photo imported, run this example from the repository root to read a 128 × 128 pixel region at full resolution.
 
 ```python
 from photocore import Studio
@@ -74,6 +91,8 @@ print(tile.shape, tile.dtype)
 
 ## Local data
 
-The server listens on loopback. Projects, linked filenames, edit history, requests, masks and generated files stay under local project and runtime directories. Back up linked originals separately. Only install reviewed local Python operations. They run with your account privileges. A masked exchange bundle is an explicit handoff to a provider of your choice.
+The server listens on loopback. The source distribution excludes your projects, original photos, model weights, event queue, and credentials. Back up linked originals separately. Custom Python operations run with your account privileges, so only run code you’ve reviewed.
+
+PhotoCore prepares image crops and masks locally. You decide whether to send them to an external provider.
 
 The project is distributed under the [MIT License](LICENSE). External runtimes, models and services have their own terms.
