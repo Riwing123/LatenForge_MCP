@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="141" height="26" viewBox="0 0 141 26" role="img" aria-label="License · GPL v3">
-  <title>License · GPL v3</title>
-  <path fill="#46474c" d="M0 0h70v26H0z"/><path fill="#31865e" d="M70 0h71v26H70z"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="117" height="26" viewBox="0 0 117 26" role="img" aria-label="License · MIT">
+  <title>License · MIT</title>
+  <path fill="#46474c" d="M0 0h70v26H0z"/><path fill="#31865e" d="M70 0h47v26H70z"/>
   <g fill="#fff" font-family="Segoe UI,Arial,Microsoft YaHei,sans-serif" text-anchor="middle" font-size="13" letter-spacing="0">
     <text x="35" y="18" font-weight="500">License</text>
-    <text x="105.5" y="18" font-weight="700">GPL v3</text>
+    <text x="93.5" y="18" font-weight="700">MIT</text>
   </g>
 </svg>

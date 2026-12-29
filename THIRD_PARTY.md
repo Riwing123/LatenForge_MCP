@@ -1,6 +1,6 @@
 # External software and assets
 
-Latent Forge source is published under [GPL-3.0-only](LICENSE). Installation downloads external projects separately. Check the upstream license and model card for each item before distribution or use in a product.
+Latent Forge source is published under [MIT](LICENSE). Installation downloads external projects separately. Check the upstream license and model card for each item before distribution or use in a product.
 
 | Component | Integration and source |
 | --- | --- |

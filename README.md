@@ -11,7 +11,7 @@
     <a href="README.zh-CN.md"><img src="docs/badges/zh.svg" alt="使用指南 · 简体中文"></a>
   </p>
   <p>
-    <a href="LICENSE"><img src="docs/badges/license.svg" alt="License · GPL v3"></a>
+    <a href="LICENSE"><img src="docs/badges/license.svg" alt="License · MIT"></a>
     <a href="docs/bridge.md"><img src="docs/badges/codex.svg" alt="Codex · MCP"></a>
     <a href="app/darktable.py"><img src="docs/badges/raw.svg" alt="RAW · darktable + LibRaw"></a>
     <a href="app/compute.py"><img src="docs/badges/device.svg" alt="GPU · OpenCL and optional CUDA"></a>
@@ -67,4 +67,4 @@ print(tile.shape, tile.dtype)
 
 The server listens on loopback. Projects, linked filenames, edit history, requests, masks and generated files stay under local project and runtime directories. Back up linked originals separately. Only install reviewed local Python operations. They run with your account privileges. A masked exchange bundle is an explicit handoff to a provider of your choice.
 
-The project is distributed under [GNU GPL version 3](LICENSE) (`GPL-3.0-only`). External runtimes, models and services have their own terms.
+The project is distributed under the [MIT License](LICENSE). External runtimes, models and services have their own terms.

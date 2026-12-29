@@ -11,7 +11,7 @@
     <a href="README.zh-CN.md"><img src="docs/badges/zh.svg" alt="使用指南 · 简体中文"></a>
   </p>
   <p>
-    <a href="LICENSE"><img src="docs/badges/license.svg" alt="License · GPL v3"></a>
+    <a href="LICENSE"><img src="docs/badges/license.svg" alt="License · MIT"></a>
     <a href="docs/bridge.md"><img src="docs/badges/codex.svg" alt="Codex · MCP"></a>
     <a href="app/darktable.py"><img src="docs/badges/raw.svg" alt="RAW · darktable + LibRaw"></a>
     <a href="app/compute.py"><img src="docs/badges/device.svg" alt="GPU · OpenCL and optional CUDA"></a>
@@ -55,4 +55,4 @@ Windows x64 需要 Python 3.12 和 py 启动器、Node.js 22.12 以上或 24、n
 
 工程、原片、模型、事件队列与密钥不随源码分发。自行链接的原片请另行备份。自定义 Python 算法拥有本机账户权限，仅运行已审阅的代码。
 
-本项目采用 [GNU GPL 第 3 版](LICENSE)（`GPL-3.0-only`）。外部工具、模型和服务遵循各自条款。
+本项目采用 [MIT 许可证](LICENSE)。外部工具、模型和服务遵循各自条款。
