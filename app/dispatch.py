@@ -20,6 +20,10 @@ def instruction(key,port):
         'portrait 数组逐项描述人像意图，group 和 label 表示分组与调整项，side 的 left、right 分别指画面左侧、右侧，both 指双侧。'
         '方向按 direction，强度按 value 的绝对值（0 至 100），零值跳过。仅在 portrait 为空时参考旧版 preset，避免重复调整。'
         '不用本地 preset 操作。用 pc_apply_event 或 Studio.apply_event 按原版本一次提交修改与回执。'
+        '人像请求请同时交付针对这张照片的可调方案和智能面板。几何调整用 op=design 的 plan 和 panel，'
+        '启用方案并将实际强度写入 value。混合调整可用 op=edit 的 patch 一并提交 warp、tone 和 panel。'
+        '面板按需绑定方案实际参数，例如存在下巴通道 curve 时可用 <Portrait bind="warp.curve" category="face" section="脸型" label="调整下巴" />。'
+        '用户微调应直接预览，无需再发送。不要在智能面板放预设选择器。'
         '无法执行时用 pc_finish_event 或 Studio.finish 返回失败原因。不要输出租约。'
     )
 

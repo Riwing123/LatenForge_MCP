@@ -10,7 +10,6 @@ import {categories,Category,Choice,pt,sections,Side,sides,skinTile} from './port
 import './portrait.css'
 
 type Props={
- block?:{category?:Category,section?:string,label?:string}
  current:Category
  choices:Choice[]
  update:(category:Category,choices:Choice[])=>void
@@ -27,18 +26,36 @@ function Preview({category,page,label}:{category:Category,page:string,label:stri
  }}/>
 }
 
-// The parent owns the draft. Replacing a streamed block must not submit or discard a choice.
-export function PortraitPicker({block,current,choices,update}:Props){
- const category=block?.category||current
+// A generated panel owns its bindings. Only reuse matching artwork here.
+type PortraitField={category?:Category,section?:string,label?:string}
+export function PortraitControl({field,children}:{field:PortraitField,children:React.ReactNode}){
+ const {category,section,label}=field
+ if(!category||!label)return <>{children}</>
+ const pages=sections[category]
+ for(const [page,{rows,details}] of Object.entries(pages)){
+   if(section&&section!==page)continue
+   const card=rows?.some(r=>r.items.includes(label))
+   if(!card&&!details?.some(d=>d.label===label))continue
+   return <div className="portraitDetail">
+     {card?<span className="portraitImage"><Preview category={category} page={page} label={label}/></span>:
+       <PortraitIcon group={page} label={label}><DetailPreview group={page} label={label}/></PortraitIcon>}
+     {children}
+   </div>
+ }
+ return <>{children}</>
+}
+
+// Only the Shape tool collects requests. It never applies an edit.
+export function PortraitPicker({current:category,choices,update}:Props){
  const pages=sections[category]
  const [visited,visit]=useState<Partial<Record<Category,string>>>({})
- const page=block?.section||visited[category]||Object.keys(pages)[0]
+ const page=visited[category]||Object.keys(pages)[0]
  const {rows,details}=pages[page]
  const [side,setSide]=useState<Side>('both')
  const prefix=categories[category]+' · '
  const group=page===categories[category]?page+' · 微调':prefix+page
  const targetsBody=category==='body'
- const draft=targetsBody===(current==='body')?choices:[]
+ const draft=choices
  function change(choice:Choice,matches:(c:Choice)=>boolean){
    const index=draft.findIndex(matches)
    const rest=draft.filter(c=>!matches(c))
@@ -53,16 +70,14 @@ export function PortraitPicker({block,current,choices,update}:Props){
    change({group,label,side,value,direction},c=>c.group===group&&c.label===label&&
      (side==='both'||c.side===side||(c.side==='both'&&value!==0)))
  }
- const subtitle=block?.section&&block.section!==categories[category]?' · '+pt(block.section):''
- const title=block?.label||(block?.category?pt(categories[category])+subtitle:tr('人像预设'))
- return <div className="portraitPicker" data-full={!block?.category&&!block?.label}>
-   <div className="portraitTitle"><strong>{title}</strong><small className="presetHint"><Sparkles/>{lang==='zh'?'示意图 · 发送后调整':'Examples · Send to edit'}</small></div>
-   {!block?.category&&<div className="portraitTabs">
+ return <div className="portraitPicker">
+   <div className="portraitTitle"><strong>{tr('人像预设')}</strong><small className="presetHint"><Sparkles/>{lang==='zh'?'示意图 · 发送后调整':'Examples · Send to edit'}</small></div>
+   <div className="portraitTabs">
     {(Object.keys(categories) as Category[]).map(k=><button key={k} aria-pressed={k===category}
       data-picked={choices.some(c=>c.group.startsWith(categories[k]+' · '))}
       onClick={()=>update(k,(k==='body')===targetsBody?choices:[])}>{pt(categories[k])}</button>)}
-   </div>}
-   {!block?.section&&Object.keys(pages).length>1&&<div className="portraitPages" data-category={category}>
+   </div>
+   {Object.keys(pages).length>1&&<div className="portraitPages" data-category={category}>
     {Object.keys(pages).map(k=><button key={k} aria-pressed={k===page}
       data-picked={draft.some(c=>c.group===prefix+k||pages[k].rows?.some(r=>c.group===prefix+r.name))}
       onClick={()=>visit({...visited,[category]:k})}>{pt(k)}</button>)}

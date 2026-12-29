@@ -118,8 +118,15 @@ with sync_playwright() as pw:
         button('修形').click()
         button('柔和轮廓').click()
         expect(button('柔和轮廓')).to_have_attribute('aria-pressed','true')
+        notice=page.locator('.portraitNotice')
+        expect(notice).to_be_visible()
+        for term in ('柔和轮廓','照片','发送','Codex','方案'):
+            expect(notice).to_contain_text(term)
+        expect(notice).not_to_contain_text('排队')
+        notice.screenshot(path=str(ROOT/'.runtime'/'portrait-notice.png'))
         assert read()['rev']==before['rev']
         button('发送').click()
+        expect(notice).to_be_hidden(timeout=1200)
         expect(page.locator('.receipt').first).to_contain_text(f"QA · auto receipt V{before['rev']}",timeout=10000)
         saved(before['rev']+1)
         after=bound.get(doc)

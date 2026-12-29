@@ -1,5 +1,6 @@
 import React,{useEffect,useState,useRef} from 'react'
-import {ArrowUp,Check,LoaderCircle,PanelTop,Radio,RefreshCw,X} from 'lucide-react'
+import {createPortal} from 'react-dom'
+import {ArrowUp,Check,Info,LoaderCircle,PanelTop,Radio,RefreshCw,X} from 'lucide-react'
 import {api,Doc,panelKey,Tool} from './api'
 import {lang,tr} from './i18n'
 import {Choice,describe,firstPreset,legacy,shortLabel} from './portrait'
@@ -16,8 +17,40 @@ const failures:Record<string,string>={
  codex_wake_failed:'未能唤醒对话，请重试',codex_unclaimed:'Codex 未领取请求，请重试',
  codex_timeout:'等待 Codex 超时，请重试',photo_changed:'照片已更新，请重新发送'
 }
-type Props={follow:boolean,toggleFollow:()=>void,doc:Doc,tool:Tool,person:number,point:number,portrait:Choice[],clearPreset:(c?:Choice)=>void,region:Region|null,report:(s:string)=>void,show:()=>void}
-export function Bridge({follow,toggleFollow,doc,tool,person,point,portrait,clearPreset,region,report,show}:Props){
+function portraitMessage(bound:boolean|null){
+ const zh=lang==='zh'
+ if(bound===false&&panelKey)return zh?'对话已断开。请在 Codex 对话中重新打开面板，再发送选择。':'Reconnect by reopening this panel in Codex before sending.'
+ if(bound===false)return zh?'当前未绑定对话，点击「发送」只会排队。请从 Codex 对话打开面板，让 Codex 定制处理方案。':'No chat is linked. Send only queues your request. Open this panel in a Codex chat for a tailored edit.'
+ return zh?'点击「发送」后，Codex 会在对话中根据这张照片和你的选择定制处理方案。':'Click Send to share your choices in the Codex chat and get an edit tailored to this photo.'
+}
+function PortraitNotice({choices,bound}:{choices:Choice[],bound:boolean|null}){
+ const previous=useRef(choices)
+ const [picked,pick]=useState<Choice>()
+ useEffect(()=>{
+   // An intensity change or returning to Shape should not repeat the notice.
+   const contains=(list:Choice[],c:Choice)=>list.some(p=>p.group===c.group&&p.label===c.label&&p.side===c.side)
+   const added=choices.find(c=>!contains(previous.current,c))
+   previous.current=choices
+   if(added)pick(added)
+   else if(picked&&!contains(choices,picked))pick(undefined)
+ },[choices,picked])
+ useEffect(()=>{
+   if(!picked)return
+   const t=setTimeout(()=>pick(undefined),5500)
+   const close=(e:KeyboardEvent)=>{if(e.key==='Escape')pick(undefined)}
+   window.addEventListener('keydown',close)
+   return()=>{clearTimeout(t);window.removeEventListener('keydown',close)}
+ },[picked])
+ if(!picked)return null
+ const label=shortLabel(picked)
+ return <div className="portraitNotice" role="status" aria-live="polite">
+   <Info/><div><strong>{lang==='zh'?'已选「'+label+'」 · 照片未改动':label+' selected · Photo unchanged'}</strong>{portraitMessage(bound)}</div>
+   <button type="button" aria-label={tr('关闭提示')} onClick={()=>pick(undefined)}><X/></button>
+ </div>
+}
+
+type Props={viewer:React.RefObject<HTMLElement|null>,follow:boolean,toggleFollow:()=>void,doc:Doc,tool:Tool,person:number,point:number,portrait:Choice[],clearPreset:(c?:Choice)=>void,region:Region|null,report:(s:string)=>void,show:()=>void}
+export function Bridge({viewer,follow,toggleFollow,doc,tool,person,point,portrait,clearPreset,region,report,show}:Props){
  const [text,write]=useState(''),[rows,load]=useState<EventRow[]>([]),[sending,send]=useState(false),[hidden,hide]=useState<string[]>([])
  const [bound,bind]=useState<boolean|null>(null)
  const [expanded,toggle]=useState(false)
@@ -71,6 +104,7 @@ export function Bridge({follow,toggleFollow,doc,tool,person,point,portrait,clear
  const items=rows.filter(x=>!hidden.includes(x.id))
  const label=(r:EventRow)=>r.kind==='panel'?tr('面板设计'):r.prompt||r.portrait?.map(describe).join(' · ')||tr(legacy[r.preset]||r.preset)
  return <div className="bridge">
+   {tool==='修形'&&viewer.current&&createPortal(<PortraitNotice choices={portrait} bound={bound}/>,viewer.current)}
    <div className="bridgeState" role="status" data-bound={!!bound}>
      <span>{tr(bound===null?'正在连接':bound?(panelKey?'已绑定当前对话':'已绑定指定对话'):panelKey?'对话已断开，请重新打开面板':'未绑定对话 · 仅排队')}</span>
      {preset&&<button type="button" aria-label={tr('取消选择')} title={portrait.map(describe).join('\n')} onClick={()=>clearPreset()}>
@@ -111,7 +145,7 @@ export function Bridge({follow,toggleFollow,doc,tool,person,point,portrait,clear
 
 export function scenesFor(doc:Doc):Scene[]{
  if(doc.scenes.length)return doc.scenes
- if(doc.panelText!==doc.state.panel)return []
+ if(doc.panelText!==doc.state.panel||doc.ui.some(b=>b.type==='Portrait'))return []
  const ids=doc.state.warp?.controls.filter(c=>c.min<=-1&&c.max>=1.5).map(c=>c.id)
  if(ids&&['left','right','curve'].every(k=>ids.includes(k)))return [jaw as Scene]
  return doc.state.warp?[]:[tone as Scene]

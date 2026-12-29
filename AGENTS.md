@@ -13,7 +13,7 @@
 - 长路径可通过 `pc_edit` 的 `{"op":"strokes","file":"…"}` 一次提交本机 .path 或 JSON 笔触数组。用 `{"op":"stroke","index":0,"stroke":{"opacity":0.6}}` 只更新一笔。只查版本和笔数可用 `pc_get(doc,compact=True)`。只看局部效果可给 `pc_view` 同时传 `rect` 和 `preview_edge=512`，绘制时仍使用原尺寸坐标。
 - 可自主设计任意命名的控制项、锚点、保护区及稠密位移场。每个控制项可驱动多个锚点和场。用 `s.field(xy, rect)` 登记 H × W × 2 的局部位移网格，屏幕右、下为正，量纲为全图像素。[下颌示例](examples/custom_portrait.py) 的数值和布点仅适用于示例人像。
 - `s.design(doc, rev, plan, panel=...)` 可在一个版本里同时发布位移和类 MDX 面板。新方案会替换当前方案，合并时可复用现有控制项。面板可使用 `<WarpEditor />`、`<WarpDifference />` 或绑定自定义名称的 Slider。每个控制项的 `value` 是实际值，`suggested` 是可另行采用的建议值。
-- 人像预览可随类 MDX 面板逐块发布。`<Portrait />` 提供全套选项，也可用 `<Portrait category="skin" section="肤质" />` 指定分类和子页。分类有 `face`、`mouth`、`skin`、`body`。选择和拖动只更新当前对话的草稿，收到发送通知后再执行。
+- 「修形」的人像预设用来收集需求，选中时只改草稿。类 MDX 智能面板用于直接微调这张照片的处理方案。按任务逐块提供已绑定的滑块、交互画布或对比控件。若已有下巴参数 `warp.curve`，可用 `<Portrait category="face" section="脸型" label="调整下巴" bind="warp.curve" />` 显示一个带图标的滑块。用户拖动应立即看到变化，无需再次发起请求。不要在面板中复制预设选择器或猜测参数。
 - `s.tune(doc, rev, **values)` 可调整已有方案。`source='warp_diff'` 用于查看自主修形引起的变化。对比无损像素时选 PNG。保护核心只约束该方案的几何形变，冻结所有编辑的 RGB 可用 protect 操作。
 
 [使用说明](README.md) · [本机测量与复测](VALIDATION.md)
@@ -22,5 +22,6 @@
 
 - 收到 Latent Forge 右侧面板的修图通知后，立即用 `pc_next_event(key=请求ID, thread=当前对话ID)` 领取。没有 MCP 时，在项目的虚拟环境中调用 `Studio().next_event(key=请求ID)`。只取本次通知中的 ID，返回为空时停止，不扫描旧请求，不重复打开面板。
 - 先看目标照片，结合人物序号和所选区域设计调整。优先遵循用户补充文字。逐项读取 `portrait` 的分组、名称、方向和强度（取 `value` 绝对值，零值跳过），左右以画面为准。仅在数组为空时参考旧 `preset`。人像预设只表达意图，禁止调用原生 `op="preset"` 或在失败时回退到本地预设。用 `pc_apply_event` 或 `Studio.apply_event` 在原始版本一次提交编辑与回执。失败用 `pc_finish_event` 或 `Studio.finish` 返回原因。长任务记得续租，已取消或过期时停止。不得公开租约。
-- 需要生成面板时委派给 panel_designer。仅转交摘要 brief，保留主代理的文档编辑职责。自动面板由服务另起临时 Codex 进程处理。面板变化通过 panelRev 跟踪，单独发布面板不增加照片版本。
+- 人像请求应随实际调整一起交付可微调的方案。用 `apply_event(event, {"op":"design","plan":plan,"panel":markup}, receipt)` 提交已启用且设置实际 `value` 的几何方案。混合调整可用 `op="edit"` 在 `patch` 中一并传入 `warp`、`tone` 和 `panel` 等需要的字段。先单独写照片会使原请求过期。
+- 需要生成面板时委派给 panel_designer。只转交包含可用参数的摘要 brief，主代理负责设计和提交实际修图方案。单独请求布局时，服务另起临时 Codex 进程。面板变化通过 panelRev 跟踪，单独发布面板不增加照片版本。
 - 使用已有字段组合交互画布。新算法可先发布新通道，随后调整面板。示例和协议见 [docs/bridge.md](docs/bridge.md)。

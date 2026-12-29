@@ -13,7 +13,8 @@ m=MCPServer('PhotoCore',instructions=(
     'Inspect the selected photo and design the requested edit yourself. Do not run a native portrait preset. '
     'Follow the prompt first, then each portrait adjustment by group, label, direction, absolute value (0-100) '
     'and side (image left/right or both). Use preset only as a fallback for an empty portrait list. '
-    'Use pc_apply_event to commit the edit and receipt together, or pc_finish_event for failure. '
+    'Use pc_apply_event to deliver the edit, tunable panel and receipt together, or pc_finish_event for failure. '
+    'Build smart panels from real parameters of the delivered edit. Adjusting them previews the result directly. '
     'Skip this for metadata queries, quiet runs, or if codexPanel is absent. Never launch an external browser automatically. '
     'If the host tool is unavailable, share the local URL and continue. '
     'Use pc_docs then pc_get for existing documents. Write with base=rev. Use full-document pixel coordinates for strokes, '
@@ -37,7 +38,10 @@ def pc_connect(thread:str)->dict:
 
 @m.tool()
 def pc_apply_event(id:str,lease:str,doc:str,rev:int,operation:dict,receipt:str='',thread:str='')->dict:
-    """Commit one edit and receipt together. Rejects cancelled, expired, superseded and mismatched leases."""
+    """Commit one edit and receipt together at the claimed revision.
+    For portrait geometry use operation={"op":"design","plan":plan,"panel":markup}, with enabled controls at actual value.
+    Mixed edits can use {"op":"edit","patch":{"warp":plan,"tone":tone,"panel":markup}}.
+    Bind markup to those controls. Do not edit the photo in a separate operation before applying the ticket."""
     d=_client(thread).apply_event(dict(id=id,lease=lease,doc=doc,rev=rev),operation,receipt)
     return dict(head=d['head'],rev=d['rev'])
 
@@ -130,9 +134,9 @@ def pc_edit(doc:str,base:int,operation:dict)->dict:
 def pc_panel(doc:str,base:int,text:str,mode:str='append',old:str='')->dict:
     """Publish complete blocks using append, replace or patch. Put one per line.
     ## Heading, <Slider bind="tone.ev" label="曝光" min="-3" max="3" step=".05" />, <PointEditor />, <CropView />, <CompareView />, <MaskEditor />, <WarpEditor />, <WarpDifference />.
-    <Portrait /> shows all portrait controls. Optionally scope to category and section, e.g. <Portrait category="skin" section="肤色" />.
+    <Portrait bind="warp.curve" category="face" section="脸型" label="调整下巴" /> renders one live slider if the plan has this channel.
     face (脸型/比例/面部/眼睛/鼻子/眉毛), mouth (嘴型), skin (肤质/肤色/祛瑕/祛纹/面部丰盈/面部提拉), body (一键身材/比例/局部).
-    These previews compose an edit request for the user's Send button. They never change pixels directly."""
+    Use real bindings from the delivered edit. The user can fine-tune immediately without another Codex request."""
     result=s.edit(doc,base,'ui','智能面板',text=text,mode=mode,old=old)
     return {'rev':result['rev'],'head':result['head'],'panelRev':result['panelRev']}
 @m.tool()

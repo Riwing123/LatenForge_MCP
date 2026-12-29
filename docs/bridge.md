@@ -58,7 +58,14 @@ The browser posts an intent when the user presses the arrow. It includes an ID, 
 
 Each item in `portrait` identifies a `group`, `label`, `side` (image left, right or both), `direction` and signed integer `value`. Use the direction and the absolute magnitude from 0 to 100. Skip zero and give the prompt priority. Read the legacy `preset` only if `portrait` is empty. The shared layout designer never receives the portrait draft.
 
-Stream `<Portrait />` to expose the picker in a smart panel. For a focused block, set `category` to `face`, `mouth`, `skin` or `body`. A category accepts an optional Chinese `section` name from the [section list](guide.zh-CN.md#codex-与类-mdx-面板). For example, append `<Portrait category="skin" section="肤色" />` after `<Portrait category="mouth" />`. Up to 16 blocks can share a document's browser draft. Image history stays unchanged while the layout streams. The designer can return `{"portraits":[{"category":"skin","section":"肤色"}]}` without a canvas.
+In **Shape**, choosing a preset shows a notice and updates the request draft. In **Smart**, each control tunes an existing edit. For example, given a claimed event and a photo-specific plan with a jaw control named `curve`, deliver the edit and its controls in the same revision.
+
+```python
+markup = '<Portrait category="face" section="脸型" label="调整下巴" bind="warp.curve" />\n<CompareView />'
+s.apply_event(event, {"op": "design", "plan": plan, "panel": markup}, "Jaw contour adjusted")
+```
+
+Enable the plan and set the applied strength in `value`. The `suggested` value is optional. Each `Portrait` block binds one slider to a real parameter. The [category and section](guide.zh-CN.md#codex-与类-mdx-面板) and label select optional artwork. Dragging previews the effect directly, and releasing commits one user edit. No additional ticket is created. The layout designer can return up to 16 illustrated sliders, for example `{"portraits":[{"bind":"warp.curve","category":"face","section":"脸型","label":"调整下巴"}]}`. It can also compose multiple parameters into an interactive canvas.
 
 On notification, immediately claim that key with `pc_next_event(key=key, thread=current_thread_id)` or `Studio().next_event(key=key)`. Stop on an empty response. Inspect the photo, interpret the preset and prompt, and use `pc_apply_event` or `Studio.apply_event` for the final operation. Keep the lease private. The following example demonstrates the separate, unbound queue.
 

@@ -6,7 +6,7 @@ from xml.etree import ElementTree as ET
 from pydantic import Field
 from .bridge import axes,Label,Base
 from .media import ROOT
-from .state import MAX_PORTRAIT_BLOCKS,PortraitWidget
+from .state import MAX_PORTRAIT_BLOCKS,PortraitWidget,parse_panel
 
 class Pad(Base):
     x:str
@@ -15,7 +15,7 @@ class Pad(Base):
 class Layout(Base):
     pads:list[Pad]=Field(default_factory=list,max_length=3)
     scenes:list[dict]=Field(default_factory=list,max_length=4)
-    widgets:list[Literal['CompareView','MaskEditor','CropView','Histogram','WarpDifference']]=Field(default_factory=list,max_length=5)
+    widgets:list[Literal['CompareView','MaskEditor','CropView','Histogram','WarpDifference','WarpEditor']]=Field(default_factory=list,max_length=6)
     portraits:list[PortraitWidget]=Field(default_factory=list,max_length=MAX_PORTRAIT_BLOCKS)
     sliders:list[str]=Field(default_factory=list,max_length=8)
     overlay:bool=False
@@ -36,7 +36,13 @@ def codex():
 def describe(d,job):
     # Allowlisted names and ranges only. No filenames, image bytes, mask or asset IDs.
     fields={k:v for k,v in axes(d).items() if '.pulls.' not in k and not k.startswith('points.')}
-    return dict(tool=job['tool'],brief=job.get('prompt','')[:450],fields=fields,
+    labels={'warp.'+c['id']:c['label'] for c in (d['state'].get('warp') or {}).get('controls',[])}
+    for b in d.get('ui',[]):
+        k=b.get('bind','')
+        if b['type'] in ('Slider','Portrait') and k.startswith('custom.') and k in fields:
+            fields[k]=[b['min'],b['max'],b['step']]
+            if b.get('label'):labels[k]=b['label']
+    return dict(tool=job['tool'],brief=job.get('prompt','')[:450],fields=fields,labels=labels,
                 points=len(d['state']['points']),language=job.get('lang','zh'))
 
 def pad_scene(i,pad,fields):
@@ -62,24 +68,40 @@ def overlay_scene(points):
 
 def compile_panel(d,data):
     layout=Layout.model_validate(data)
-    fields=describe(d,{'tool':''})['fields']
+    description=describe(d,{'tool':''})
+    fields=description['fields']
     for p in layout.pads:
         if p.x==p.y or p.x not in fields or p.y not in fields:raise ValueError('Unknown pad axis')
     scenes=[pad_scene(i,p,fields) for i,p in enumerate(layout.pads)]
     scenes.extend(layout.scenes)
-    if not scenes and not layout.portraits:raise ValueError('No interactive controls')
     if layout.overlay and d['state']['points']:scenes.append(overlay_scene(d['state']['points']))
-    blocks=['<WarpEditor />'] if scenes and d['state'].get('warp') else []
+    blocks=[]
+    bound=set()
     for widget in layout.portraits:
-        element=ET.Element('Portrait',widget.model_dump(exclude_none=True))
+        k=widget.bind
+        if k not in fields or k.startswith('layers.'):raise ValueError('Unknown portrait binding')
+        if k in bound:continue
+        bound.add(k)
+        attrs=widget.model_dump(exclude_none=True)
+        if k.startswith('custom.') and k in description['labels']:attrs.setdefault('label',description['labels'][k])
+        for attr,v in zip(('min','max','step'),fields[k]):attrs.setdefault(attr,v)
+        if attrs['min']<fields[k][0] or attrs['max']>fields[k][1]:raise ValueError('Portrait outside field range')
+        element=ET.Element('Portrait',{a:str(v) for a,v in attrs.items()})
         blocks.append(ET.tostring(element,encoding='unicode'))
-    for k in dict.fromkeys(layout.sliders):
+    for k in layout.sliders:
         if k not in fields:raise ValueError('Unknown slider')
-        if k.startswith('layers.'):continue
+        if k.startswith('layers.') or k in bound:continue
+        bound.add(k)
         lo,hi,step=fields[k]
         blocks.append(f'<Slider bind="{k}" min="{lo}" max="{hi}" step="{step}" />')
-    blocks.extend(f'<{k} />' for k in dict.fromkeys(layout.widgets))
-    return dict(text='\n'.join(blocks),scenes=scenes)
+    widgets=dict.fromkeys(layout.widgets)
+    if 'WarpEditor' in widgets and d['state'].get('warp') and not any(k.startswith('warp.') for k in bound):
+        blocks.append('<WarpEditor />')
+    if not scenes and not blocks:raise ValueError('No interactive controls')
+    blocks.extend(f'<{k} />' for k in widgets if k!='WarpEditor')
+    text='\n'.join(blocks)
+    parse_panel(text,d['state'].get('custom'),d['state'].get('warp'))
+    return dict(text=text,scenes=scenes)
 
 def generate(desc):
     config=tomllib.loads((ROOT/'.codex/agents/panel_designer.toml').read_text(encoding='utf8'))

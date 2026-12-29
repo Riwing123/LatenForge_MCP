@@ -4,8 +4,8 @@ import {createRoot} from 'react-dom/client'
 import './studio.css'
 import {InteractiveCanvas,Scene} from './InteractiveCanvas'
 import {Bridge,readField,updateFields,scenesFor} from './Bridge'
-import {PortraitPicker} from './PortraitPicker'
-import {Category,Choice} from './portrait'
+import {PortraitPicker,PortraitControl} from './PortraitPicker'
+import {Category,Choice,pt} from './portrait'
 import {LiveStatus,useActivity} from './Activity'
 import {EditMark,EditStatus,useEditQueue} from './EditQueue'
 import {lang,tr,setLanguage} from './i18n'
@@ -46,6 +46,8 @@ function Presets({doc,apply}:{doc:Doc,apply:(p:object,n:string)=>void}){
 function App(){
  const [,redraw]=useState(0)
  const [portrait,setPortrait]=useState<Choice[]>([])
+ const viewer=useRef<HTMLElement>(null)
+ const draggingSlider=useRef<{input:HTMLInputElement,cancelled:boolean}|null>(null)
  const deferred=useRef<Doc|null>(null),[pins,togglePins]=useState(true)
  const cube=useRef<HTMLInputElement>(null)
  const [library,showLibrary]=useState(false)
@@ -120,8 +122,13 @@ function App(){
   finally{if(n===sequence.current){requested.current='';guard.current=undefined}}
  }
  async function choosePhoto(id:string){
+   const unread=queue.items.get(id)?.unread
    const d=await open(id)
-   if(d)queue.seen(id,d.rev).catch(e=>E(e.message))
+   if(!d)return
+   if(unread&&(d.state.warp||d.state.custom||d.scenes.length||d.ui.some(b=>b.type==='Portrait'&&b.bind))){
+     go('调色');A('智能')
+   }
+   queue.seen(id,d.rev).catch(e=>E(e.message))
  }
  useEffect(()=>{
    list().catch(e=>E(e.message))
@@ -171,8 +178,10 @@ function App(){
  function go(tool:Tool){flush();showVectors(false);showWarpDiff(false);Q(tool);M(tool==='蒙版'?'hq':tool==='修形'?'warp':'pan');O(tool==='蒙版');C(false);Y(false)}
  function edit(patch:any,title:string){return act('edit',title,{patch})}
  function draft(key:string,item:any,label:string){
-    if(writing.current)return
-    pr.current={...pr.current,[key]:item};V(pr.current);clearTimeout(timer.current);timer.current=setTimeout(()=>flush(label),600)
+    if(writing.current||draggingSlider.current?.cancelled)return
+    pr.current={...pr.current,[key]:item};V(pr.current);clearTimeout(timer.current)
+    // Pointer drags end on release, even if the user pauses to inspect a frame.
+    if(!draggingSlider.current)timer.current=setTimeout(()=>flush(label),600)
  }
  function cancelScene(){clear();if(deferred.current)setDoc(deferred.current)}
  function flush(title='调整参数'){
@@ -203,7 +212,11 @@ function App(){
  useEffect(()=>{
     const key=(e:KeyboardEvent)=>{
       if(library)return
-      if(e.key==='Escape'){X(false);E('');Z(null);C(false)}
+      if(e.key==='Escape'){
+        X(false);E('');Z(null);C(false)
+        if(draggingSlider.current)draggingSlider.current.cancelled=true
+        if(draggingSlider.current||(e.target instanceof HTMLInputElement&&e.target.type==='range'))cancelScene()
+      }
       if(e.defaultPrevented||(e.target as Element)?.closest('.pc-scene'))return
       if(['INPUT','TEXTAREA','SELECT'].includes((e.target as HTMLElement)?.tagName))return
       if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();if(!job)act(e.shiftKey?'redo':'undo','切换版本')}
@@ -279,11 +292,7 @@ function App(){
      if(writing.current||active.current?.visual!==doc.visual)return
      clearTimeout(timer.current);pr.current=updateFields(doc,pr.current,patch);V(pr.current)
    }} finish={()=>flush(scene.label[lang])} cancel={cancelScene}/>
- const smartPortrait=tool==='调色'&&tab==='智能'?doc.ui.find(b=>b.type==='Portrait'):undefined
- const portraitProps={current:category,choices:portrait,update:(c:Category,next:Choice[])=>{
-    categoryTo(c);setPortrait(next)
- }}
- const body=(portrait.length?category:smartPortrait?.category||category)==='body'
+ const body=category==='body'
  const person=subject.body===body?subject.index:0
  const findPerson=<>
    <button className="block" onClick={async()=>{try{
@@ -293,15 +302,20 @@ function App(){
    }catch(e:any){E(e.message)}}}><ScanFace/>{tr(body?'识别身体':'识别人脸')}</button>
    {subject.body===body&&subject.count>1&&<select value={person} onChange={e=>setSubject({...subject,index:Number(e.target.value)})}>{Array.from({length:subject.count},(_,i)=><option key={i} value={i}>{tr("人物 ")}{i+1}</option>)}</select>}
  </>
- const portraitBlocks=new Map<string,number>()
+ // Saved layouts from the old picker have no bindings. Show the existing
+ // editor once if the layout doesn't already expose the plan.
+ const legacyPortrait=doc.ui.some(b=>b.type==='WarpEditor'||b.bind?.startsWith('warp.')||(b.type==='Portrait'&&b.bind))
+   ?-1:doc.ui.findIndex(b=>b.type==='Portrait')
  const controls=doc.ui.map((b,i)=>{
    let node
    switch(b.type){
     case 'Portrait':{
-      const kind=[b.category,b.section].join('/')
-      const index=portraitBlocks.get(kind)||0
-      portraitBlocks.set(kind,index+1)
-      return <PortraitPicker key={meta.id+kind+index} block={b} {...portraitProps}/>
+      if(!b.bind){
+        if(i===legacyPortrait)node=editor||<p className="help">{lang==='zh'?'当前方案没有可微调的人像参数。':'No adjustable portrait parameters in this plan.'}</p>
+        break
+      }
+      node=<PortraitControl field={b}>{param(b.bind,b.label&&pt(b.label),b.min,b.max,b.step,b.unit)}</PortraitControl>
+      break
     }
     case 'WarpEditor':node=editor;break
     case 'WarpDifference':node=plan?<button className="block" onClick={warpDifference}><Blend/>{tr(warpDiff?'关闭差异':b.label||'方案差异')}</button>:null;break
@@ -327,7 +341,7 @@ function App(){
     {tab==='智能'?<>
      {scenes.filter(v=>!v.overlay).map(v=>interactive(v))}
      {scenes.some(v=>v.overlay)&&<button className="block" onClick={()=>togglePins(!pins)}>{pins?<Eye/>:<EyeOff/>}{tr('画布锚点')}</button>}
-     {controls}{smartPortrait&&findPerson}</>:<>{Object.keys(neutral).map(k=><React.Fragment key={k}>{['ev','localEV'].includes(k)?param('tone.'+k,undefined,-3,3,.05,'EV'):param('tone.'+k,undefined,['fade','vignette'].includes(k)?0:-100)}</React.Fragment>)}</>}
+     {controls}</>:<>{Object.keys(neutral).map(k=><React.Fragment key={k}>{['ev','localEV'].includes(k)?param('tone.'+k,undefined,-3,3,.05,'EV'):param('tone.'+k,undefined,['fade','vignette'].includes(k)?0:-100)}</React.Fragment>)}</>}
     </>}
  </>}
  {tool==='蒙版'&&<>
@@ -348,7 +362,7 @@ function App(){
    <button className="block" disabled={!hasMask(mask)&&!s.protection} onClick={()=>act(s.protection?'unlock':'protect','保护区域')}>{s.protection?<Unlock/>:<Lock/>}{tr(s.protection?'解除保护':'锁定选区内的像素')}</button>
  </>}
  {tool==='修形'&&<>
-  <PortraitPicker {...portraitProps}/>
+  <PortraitPicker current={category} choices={portrait} update={(c,next)=>{categoryTo(c);setPortrait(next)}}/>
   {findPerson}
   <h2>{tr("局部修形")}</h2>
   {editor}
@@ -403,15 +417,21 @@ function App(){
  </div>
  <div className="work">
    <nav>{tools.map((name,i)=>{const Icon=icons[i];return <button className={tool===name?'on':''} key={i} onClick={()=>go(name)}><Icon/>{tr(name)}</button>})}</nav>
-   <section className="viewer">
+   <section className="viewer" ref={viewer}>
     <Canvas frame={frame} renderScenes={scale=>tool==='调色'&&tab==='智能'&&pins&&scenes.filter(v=>v.overlay).map(v=>interactive(v,scale))} vectors={vectors} warpDiff={!!plan&&warpDiff} region={region} key={meta.id} doc={doc} act={act} tool={tool} mode={mode} overlay={overlay} size={size} showDiff={diff} selected={selected} select={I} prompts={prompts} setPrompts={G} focus={focus} compare={compare} setCompare={C} buttons={zoom} report={E} hist={H} busy={!!job} patch={preview}/>
     <LiveStatus activity={live.activity} trial={!!frame}/>
    </section>
-   <aside><Bridge follow={live.follow} toggleFollow={live.toggle} doc={doc} key={meta.id+panelKey} tool={tool} person={person} point={selected}
-     portrait={tool==='修形'||smartPortrait?portrait:[]}
+   <aside><Bridge viewer={viewer} follow={live.follow} toggleFollow={live.toggle} doc={doc} key={meta.id+panelKey} tool={tool} person={person} point={selected}
+     portrait={tool==='修形'?portrait:[]}
      clearPreset={c=>setPortrait(old=>old===portrait?(c?old.filter(item=>item!==c):[]):old)}
      region={region} report={E} show={()=>{go('调色');A('智能')}}/>
-    <fieldset key={tool} disabled={!!job}>{panel}</fieldset></aside>
+    <fieldset key={tool} disabled={!!job}
+      onPointerDownCapture={({target})=>{
+        draggingSlider.current=target instanceof HTMLInputElement&&target.type==='range'?{input:target,cancelled:false}:null
+      }}
+      onPointerUpCapture={()=>{draggingSlider.current=null}}
+      onPointerCancel={()=>{if(draggingSlider.current)cancelScene();draggingSlider.current=null}}
+      onBlur={e=>{if((e.target as Element)===draggingSlider.current?.input)draggingSlider.current=null}}>{panel}</fieldset></aside>
  </div>
  <footer>
   <button className="count" title={tr("打开本地图库")} onClick={()=>showLibrary(true)} disabled={!!job}><Grid2X2/><span>{tr("图库")}<small>{index+1} / {docs.length}</small></span></button>

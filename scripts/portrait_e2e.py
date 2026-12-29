@@ -1,4 +1,4 @@
-"""Exercise portrait drafts and delivery on scripts.qaserver without invoking a model."""
+"""Exercise portrait drafts, delivery and live tuning on the isolated QA studio."""
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 from photocore import ROOT, Studio
@@ -20,6 +20,7 @@ with sync_playwright() as pw:
     aside = page.locator('aside')
     picker = aside.locator('.portraitPicker')
     send = aside.get_by_role('button', name='发送', exact=True)
+    notice = page.locator('.portraitNotice')
 
     def option(name):
         return picker.get_by_role('button', name=name, exact=True)
@@ -27,6 +28,13 @@ with sync_playwright() as pw:
     def choose(name):
         option(name).click()
         expect(option(name)).to_have_attribute('aria-pressed', 'true')
+
+    def check_notice(name):
+        expect(notice).to_have_count(1)
+        expect(notice).to_be_in_viewport()
+        expect(notice).to_have_attribute('role', 'status')
+        expect(notice).to_contain_text(name)
+        expect(notice).to_contain_text('排队')
 
     def shot(name):
         aside.evaluate('e => e.scrollTop = 0')
@@ -64,20 +72,27 @@ with sync_playwright() as pw:
                 pages[0].click()
         choose('修脸')
 
-    def deliver(labels, receipt):
+    def deliver(labels, receipt, operation=None):
         count = len(submissions)
         with page.expect_response('**/api/bridge/submit') as submitted:
             send.click()
+        expect(notice).to_be_hidden(timeout=1200)
         event = submitted.value.json()
         assert len(submissions) == count + 1
         assert event['doc'] == doc and event['rev'] == before['rev']
         assert sorted(i['label'] for i in event['portrait']) == sorted(labels)
         claimed = s.next_event(key=event['id'])
         assert claimed['doc'] == doc and claimed['portrait'] == event['portrait']
-        s.finish(claimed, receipt)
+        if operation:
+            s.apply_event(claimed, operation, receipt)
+        else:
+            s.finish(claimed, receipt)
         expect(aside.locator('.receipt').first).to_contain_text(receipt)
         expect(send).to_be_disabled()
         after = s.get(doc)
+        if operation:
+            assert after['rev'] == before['rev'] + 1
+            return after
         assert (after['head'], after['rev']) == (before['head'], before['rev'])
         return event
 
@@ -90,7 +105,25 @@ with sync_playwright() as pw:
         expect(option('柔和轮廓')).to_be_visible()
         shot('face')
         check_art()
+        expect(notice).to_be_hidden()
         choose('经典')
+        check_notice('经典')
+        notice.get_by_role('button').click()
+        expect(notice).to_be_hidden(timeout=1000)
+        expect(option('经典')).to_have_attribute('aria-pressed', 'true')
+        picker.get_by_role('slider', name='经典 · 强度', exact=True).fill('48')
+        expect(notice).to_be_hidden()
+        expect(send).to_be_enabled()
+        choose('幼态')
+        check_notice('幼态')
+        option('幼态').click()
+        expect(notice).to_be_hidden(timeout=1000)
+        expect(send).to_be_disabled()
+        choose('经典')
+        check_notice('经典')
+        page.keyboard.press('Escape')
+        expect(notice).to_be_hidden(timeout=1000)
+        expect(option('经典')).to_have_attribute('aria-pressed', 'true')
         expect(send).to_be_enabled()
         choose('美体')
         expect(send).to_be_disabled()
@@ -98,14 +131,19 @@ with sync_playwright() as pw:
         shot('compact')
         fits()
         expect(option('经典')).to_be_in_viewport()
+        choose('自然')
+        check_notice('自然')
+        fits()
         page.set_viewport_size({'width':1440,'height':980})
         for name in ('经典', '自然', '纤细', '沙漏', '体态管理', '增肌塑形', '减脂瘦身'):
             expect(option(name).locator('.portraitGlyph')).to_be_visible()
-        choose('自然')
         choose('沙漏')
+        check_notice('沙漏')
+        expect(notice).not_to_contain_text('自然')
         expect(option('自然')).to_have_attribute('aria-pressed', 'false')
         shot('body')
         choose('原图')
+        expect(notice).to_be_hidden(timeout=1000)
         expect(send).to_be_disabled()
         choose('比例')
         choose('腰臀比')
@@ -136,25 +174,7 @@ with sync_playwright() as pw:
         assert next(i for i in event['portrait'] if i['label'] == '祛黑眼圈')['value'] == 47
         print('PASS portrait previews, draft switching, combined request, claim without local edits')
 
-        # Publish complete blocks while the user is composing one request.
-        mouth = '<Portrait category="mouth" />'
-        skin = '<Portrait category="skin" section="肤色" />'
-        panel = s.edit(doc, before['rev'], 'ui', mode='replace', text=mouth)
-        page.get_by_role('button', name='调色', exact=True).click()
-        aside.get_by_role('button', name='智能', exact=True).click()
-        choose('嘟嘟唇')
-        panel = s.edit(doc, before['rev'], 'ui', mode='append', text=skin, panelRev=panel['panelRev'])
-        choose('暖白')
-        panel = s.edit(doc, before['rev'], 'ui', mode='patch', old=mouth,
-                       text='## 唇形与肤色\n' + mouth, panelRev=panel['panelRev'])
-        expect(aside.get_by_role('heading', name='唇形与肤色')).to_be_visible()
-        for label in ('嘟嘟唇', '暖白'):
-            expect(option(label)).to_have_attribute('aria-pressed', 'true')
-        assert panel['panelRev'] == before['panelRev'] + 3
-        assert len(submissions) == 1
-        shot('stream')
-        deliver(['嘟嘟唇', '暖白'], 'QA · streamed portrait received')
-        full=s.edit(doc,before['rev'],'ui',mode='replace',text='<Portrait />',panelRev=panel['panelRev'])
+        # Draft controls stay in the reshaping tool, including independent sides.
         choose('修脸')
         choose('眼睛')
         size=picker.get_by_role('slider',name='大小',exact=True)
@@ -169,7 +189,11 @@ with sync_playwright() as pw:
             fits()
         choose('鼻子')
         choose('小翘鼻')
+        check_notice('小翘鼻')
+        notice.get_by_role('button').click()
+        expect(notice).to_be_hidden(timeout=1000)
         picker.get_by_role('slider',name='小翘鼻 · 强度',exact=True).fill('62')
+        expect(notice).to_be_hidden()
         choose('眉毛')
         choose('柳叶眉')
         choose('眼睛')
@@ -181,12 +205,123 @@ with sync_playwright() as pw:
         assert {(c['side'],c['value'],c['direction']) for c in detail['portrait'] if c['label']=='大小'}=={
             ('left',-15,'缩小'),('right',25,'放大')}
         assert next(c for c in detail['portrait'] if c['label']=='小翘鼻')['value']==62
-        s.panel(full, before['scenes'], text=before['panelText'])
+        assert len(submissions) == 2
+
+        # Deliver a real warp through the same request the user sent. Keep the
+        # test displacement centred and proportional to either QA photo.
+        choose('脸型')
+        choose('柔和轮廓')
+        check_notice('柔和轮廓')
+        w, h = before['meta']['w'], before['meta']['h']
+        anchor = dict(x=w/2, y=h/2, r=min(w, h)/6)
+        plan = dict(title='QA · 轮廓', controls=[
+            dict(id='curve', label='下巴弧线', value=.25, min=-1, max=1.5, step=.05,
+                 pulls=[dict(**anchor, dx=anchor['r']/6)]),
+            dict(id='jaw', label='下颌', value=0, pulls=[dict(**anchor, dy=anchor['r']/8)])])
+        curve = '<Portrait category="face" section="脸型" label="柔和轮廓" bind="warp.curve" />'
+        jaw = '<Portrait category="face" section="脸型" label="收拢下颌" bind="warp.jaw" />'
+        panel = deliver(['柔和轮廓'], 'QA · 轮廓方案', dict(op='design', plan=plan, panel=curve))
+        rev = panel['rev']
+        changes = []
+        page.on('request', lambda r: changes.append(r.post_data_json) if r.url.endswith('/change/'+doc) else None)
+        # Only an explicit click on a completed result should change tools.
+        expect(page.locator('.strip .picked .editUnread')).to_be_visible()
+        expect(picker).to_be_visible()
+        page.locator('.strip .picked').click()
+        expect(aside.get_by_role('button', name='智能', exact=True)).to_have_class('selected')
+        expect(page.locator('.strip .picked .editUnread')).to_be_hidden()
+        details = aside.locator('.portraitDetail')
+        bar = details.get_by_role('slider', name='柔和轮廓', exact=True)
+
+        def check_tuning():
+            expect(picker).to_have_count(0)
+            expect(notice).to_be_hidden()
+            expect(send).to_be_disabled()
+            assert len(submissions) == 3
+
+        expect(details).to_have_count(1)
+        expect(details.locator('.portraitGlyph')).to_be_visible()
+        expect(bar).to_have_value('0.25')
+        for key, value in [('min', '-1'), ('max', '1.5'), ('step', '0.05')]:
+            expect(bar).to_have_attribute(key, value)
+        check_tuning()
+        panel = s.edit(doc, rev, 'ui', mode='append', text=jaw, panelRev=panel['panelRev'])
+        expect(details).to_have_count(2)
+        panel = s.edit(doc, rev, 'ui', mode='patch', old=curve,
+                       text='## 轮廓微调\n' + curve, panelRev=panel['panelRev'])
+        expect(aside.get_by_role('heading', name='轮廓微调')).to_be_visible()
+        expect(details.get_by_role('slider', name='收拢下颌', exact=True)).to_have_value('0')
+        check_tuning()
+        shot('stream')
+
+        # Compare pixels from two draft frames of equal size. Comparing a
+        # draft to a saved frame would also detect a change in resolution.
+        image = page.locator('.frame img').first
+        expect(image).to_be_visible()
+        expect(page.locator('.frameStatus')).to_be_hidden()
+        bar.scroll_into_view_if_needed()
+        box = bar.bounding_box()
+        x, y = box['x'], box['y'] + box['height']/2
+
+        def preview(action):
+            src = image.get_attribute('src')
+            with page.expect_response(lambda r: r.url.endswith('/view/'+doc) and
+                                      'warp' in r.request.post_data_json.get('patch', {})) as response:
+                action()
+            assert response.value.ok
+            expect(image).not_to_have_attribute('src', src)
+            expect(page.locator('.frameStatus')).to_be_hidden()
+            check_tuning()
+            return image.evaluate("""async img => {
+                await img.decode()
+                const c = document.createElement('canvas')
+                c.width = c.height = 96
+                c.getContext('2d').drawImage(img, img.naturalWidth/2-48, img.naturalHeight/2-48, 96, 96, 0, 0, 96, 96)
+                return [img.naturalWidth, img.naturalHeight, c.toDataURL()]
+            }""")
+
+        page.mouse.move(x + box['width']*.1, y)
+        first = preview(page.mouse.down)
+        second = preview(lambda: page.mouse.move(x + box['width']*.9, y))
+        assert first[:2] == second[:2] and first[2] != second[2]
+        page.wait_for_timeout(700)  # Stay pressed beyond the normal autosave delay.
+        assert not changes and s.get(doc)['rev'] == rev
+        value = float(bar.input_value())
+        assert value > .25
+        with page.expect_response('**/api/change/'+doc):
+            page.mouse.up()
+        expect(page.locator('.stamp')).to_have_text(f'已保存 · V{rev+1}')
+        saved = s.get(doc)
+        assert saved['rev'] == rev + 1
+        assert [c['value'] for c in saved['state']['warp']['controls']] == [value, 0]
+        assert s.request('history/'+doc)[0]['author'] == 'user'
+        check_tuning()
+        page.get_by_title('撤销 (Ctrl Z)').click()
+        expect(bar).to_have_value('0.25')
+        expect(page.locator('.frameStatus')).to_be_hidden()
+        page.mouse.move(x + box['width']*.1, y)
+        preview(page.mouse.down)
+        page.keyboard.press('Escape')
+        page.mouse.move(x + box['width']*.35, y)
+        page.mouse.up()
+        expect(bar).to_have_value('0.25')
+        assert s.get(doc)['head'] == panel['head']
+        assert [c['op'] for c in changes] == ['edit', 'undo']
+
+        # A legacy unbound block still edits this plan, without a draft picker.
+        s.edit(doc, rev+2, 'ui', mode='replace', text='<Portrait />', panelRev=panel['panelRev'])
+        expect(aside.locator('.design')).to_have_count(1)
+        expect(aside.get_by_role('slider', name='下巴弧线', exact=True)).to_have_value('0.25')
+        check_tuning()
         assert not errors, errors
-        print('PASS streamed portrait blocks, selections across append and patch, grouped delivery')
+        print('PASS streamed tuning, live pixels, single user commit, undo and legacy layout')
     except Exception:
         print(errors, aside.inner_text()[:600])
         shot('error')
         raise
     finally:
         browser.close()
+        current = s.get(doc)
+        if current['head'] != before['head']:
+            restored = s.edit(doc, current['rev'], 'goto', target=before['head'])
+            s.panel(restored, before['scenes'], text=before['panelText'])

@@ -1,8 +1,8 @@
 """Data-only UI and intent transport. UI publication never calls the pixel engine."""
-import hashlib,json,secrets,time,uuid,re
+import hashlib,json,secrets,time,uuid
 from typing import Literal
 from pydantic import ConfigDict,Field
-from .state import Base,Conflict,Tone,db,dump,get,parse_panel
+from .state import Base,Conflict,db,dump,get,parse_panel,slider_axes
 
 class Label(Base):
     zh:str=Field(min_length=1,max_length=48)
@@ -42,8 +42,7 @@ def axes(d):
     """Only numeric bindings actually supported by the current photograph."""
     s=d['state']
     w,h=d['meta']['w'],d['meta']['h']
-    a={'tone.'+k:([-5,5,.05] if k in ('ev','localEV') else [0 if k in ('fade','vignette') else -100,100,1]) for k in Tone.model_fields}
-    a['mask.feather']=[0,200,1]
+    a=slider_axes(s.get('custom'),s.get('warp'))
     for i,_ in enumerate(s['layers']):a[f'layers.{i}.opacity']=[0,1,.01]
     def location(prefix,p,limit):
         a[prefix+'.x']=[0,w-1,.25]
@@ -54,11 +53,7 @@ def axes(d):
         a[f'points.{i}.r']=[max(1,abs(p['dx']),abs(p['dy'])),2*max(w,h),1]
     for control in (s.get('warp') or {}).get('controls',[]):
         name='warp.'+control['id']
-        a[name]=[control[k] for k in ('min','max','step')]
         for i,p in enumerate(control['pulls']):location(f'{name}.pulls.{i}',p,4*max(w,h)/max(-control['min'],control['max']))
-    for k in (s.get('custom') or {}).get('params',{}):
-        if re.fullmatch(r'[a-zA-Z][a-zA-Z_0-9]{0,47}',k) and k not in ('constructor','prototype'):
-            a['custom.'+k]=[-1e5,1e5,.01]
     return a
 
 def validate_scenes(d,scenes):

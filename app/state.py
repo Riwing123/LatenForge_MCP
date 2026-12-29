@@ -95,15 +95,34 @@ class PortraitWidget(Base):
     category:Literal['face','mouth','skin','body']|None=None
     section:str|None=None
     label:str|None=None
+    bind:str|None=Field(None,min_length=1)
+    min:float|None=None
+    max:float|None=None
+    step:float|None=None
+    unit:str|None=None
     @model_validator(mode='after')
     def valid_section(self):
         if self.section is not None and self.section not in PORTRAIT_SECTIONS.get(self.category,()):
             raise ValueError('请指定与人像分类匹配的子页')
+        if not self.bind and any(v is not None for v in (self.min,self.max,self.step,self.unit)):
+            raise ValueError('人像滑杆需要绑定参数')
         return self
+
+def slider_axes(custom,plan):
+    """Numeric channels shared by plan sliders, scenes and the layout designer."""
+    axes={'tone.'+k:([-5,5,.05] if k in ('ev','localEV') else [0 if k in ('fade','vignette') else -100,100,1]) for k in Tone.model_fields}
+    axes['mask.feather']=[0,200,1]
+    for control in (plan or {}).get('controls',[]):
+        axes['warp.'+control['id']]=[control[k] for k in ('min','max','step')]
+    for k in (custom or {}).get('params',{}):
+        if re.fullmatch(r'[a-zA-Z][a-zA-Z_0-9]{0,47}',k) and k not in ('constructor','prototype'):
+            axes['custom.'+k]=[-1e5,1e5,.01]
+    return axes
 
 def parse_panel(text,custom=None,plan=None):
     blocks=[]
     portraits=0
+    axes=slider_axes(custom,plan)
     for line in text.splitlines():
         s=line.strip()
         if not s:continue
@@ -111,26 +130,38 @@ def parse_panel(text,custom=None,plan=None):
         if not s.startswith('<'):blocks.append({'type':'note','label':s});continue
         if not s.endswith('/>') or '<!' in s or '<?' in s:raise ValueError('面板组件须独占一行并闭合')
         node=ET.fromstring(s)
+        if len(node):raise ValueError('面板组件不可嵌套')
         if node.tag=='Portrait':
             portraits+=1
             if portraits>MAX_PORTRAIT_BLOCKS:raise ValueError('人像组件过多')
             widget=PortraitWidget.model_validate(node.attrib)
-            blocks.append(dict(type=node.tag,**widget.model_dump(exclude_none=True)))
-            continue
-        if node.tag not in ('Slider','PointEditor','MaskEditor','CompareView','CropView','Histogram','Reset','WarpEditor','WarpDifference'):raise ValueError('未注册组件 '+node.tag)
-        if len(node) or set(node.attrib)-{'label','bind','min','max','step','unit'}:raise ValueError('未知组件属性')
-        b=dict(node.attrib,type=node.tag)
-        if node.tag=='Slider':
+            b=dict(type=node.tag,**widget.model_dump(exclude_none=True))
+            if not widget.bind:  # Legacy layouts predate parameter bindings.
+                blocks.append(b)
+                continue
+        else:
+            if node.tag not in ('Slider','PointEditor','MaskEditor','CompareView','CropView','Histogram','Reset','WarpEditor','WarpDifference'):raise ValueError('未注册组件 '+node.tag)
+            if set(node.attrib)-{'label','bind','min','max','step','unit'}:raise ValueError('未知组件属性')
+            b=dict(node.attrib,type=node.tag)
+        if node.tag in ('Slider','Portrait'):
             k=b.get('bind','')
+            if k not in axes:
+                # Plain sliders can also address manually placed points or older custom keys.
+                point=re.fullmatch(r'points\.[0-9]{1,3}\.(?:dx|dy|r)',k)
+                extra=k.startswith('custom.') and k[7:] in (custom or {}).get('params',{})
+                if node.tag=='Portrait' or not (point or extra):raise ValueError('未绑定参数 '+k)
             channel=next((c for c in (plan or {}).get('controls',[]) if k=='warp.'+c['id']),None)
-            if not channel and not re.fullmatch(r'points\.[0-9]{1,3}\.(?:dx|dy|r)',k) and k not in ['tone.'+x for x in Tone.model_fields]+['mask.feather']+['custom.'+x for x in (custom or {}).get('params',{})]:
-                raise ValueError('未绑定参数 '+k)
             if channel:
-                for attr in ('min','max','step','label','unit'):b.setdefault(attr,channel[attr])
-            for attr,val in [('min',-100),('max',100),('step',1)]:
+                for attr in ('label','unit'):b.setdefault(attr,channel[attr])
+            defaults=axes[k] if channel or node.tag=='Portrait' else (-100,100,1)
+            for attr,val in zip(('min','max','step'),defaults):
                 b[attr]=float(b.get(attr,val))
                 if not abs(b[attr])<=1.e6:raise ValueError('参数无效')
             if b['min']>=b['max'] or b['step']<=0:raise ValueError('数轴范围无效')
+            if node.tag=='Portrait':
+                b.setdefault('unit','')
+                if b['min']<defaults[0] or b['max']>defaults[1] or b['step']>b['max']-b['min']:
+                    raise ValueError('人像参数超出方案范围')
         blocks.append(b)
     if len(blocks)>100:raise ValueError('面板过大')
     return blocks

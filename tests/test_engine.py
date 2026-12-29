@@ -59,7 +59,7 @@ def test_stream(d):
     with pytest.raises(ValueError):cmd(d,'ui',text='<script />')
     with pytest.raises(ValueError):cmd(d,'ui',text='<Slider bind="bogus" />')
 
-def test_stream_portrait(d):
+def test_legacy_portrait_layout(d):
     first=cmd(d,'ui',text='<Portrait />')
     assert first['ui']==[{'type':'Portrait'}]
     face='<Portrait category="face" label="修脸" />'
@@ -80,7 +80,9 @@ def test_portrait_widget_limits():
     assert parse_panel(full)==widgets
     with pytest.raises(ValueError):parse_panel(full+'\n<Portrait />')
     for attrs in ('category="jaw"','category=""','section="嘴型"','category="skin" section="脸型"',
-                  'category="face" section=""','bind="tone.ev"','min="2"','unit="%"','onClick="run"'):
+                  'category="face" section=""','bind=""','min="2"','unit="%"','onClick="run"',
+                  'bind="warp.missing"','bind="custom.none"','bind="tone.ev" min="-6"',
+                  'bind="mask.feather" step="0"','bind="tone.contrast" max="NaN"'):
         with pytest.raises(ValueError):parse_panel(f'<Portrait {attrs} />')
     with pytest.raises(ValueError):parse_panel('<Slider category="skin" bind="tone.ev" />')
 
@@ -231,6 +233,26 @@ def test_agent_motion(d):
     d3=cmd(d2,'undo')
     assert d3['state']['warp']==d1['state']['warp']
     assert np.array_equal(render(cmd(d3,patch={'warpEnabled':False}),0),original)
+
+def test_stream_portrait_plan(d):
+    plan=proposal()
+    plan['controls'][0].update(min=-.5,max=1.5,step=.05,unit='×')
+    block='<Portrait category="face" section="脸型" bind="warp.slant" />'
+    created=cmd(d,'design',plan=plan,panel=block)
+    assert created['ui']==[dict(type='Portrait',category='face',section='脸型',bind='warp.slant',
+                                label='斜向轮廓',min=-.5,max=1.5,step=.05,unit='×')]
+    published=cmd(created,'ui',mode='append',text='<Portrait category="skin" bind="tone.localEV" label="局部提亮" />')
+    assert all(created[k]==published[k] for k in ('rev','head','visual'))
+    light=published['ui'][1]
+    assert (light['min'],light['max'],light['step'])==(-5,5,.05)
+    for invalid in ('bind="warp.missing"','bind="warp.slant" min="-1"','bind="warp.slant" step="3"'):
+        with pytest.raises(ValueError):cmd(published,'ui',text=f'<Portrait {invalid} />')
+    assert get(d['meta']['id'])['panelRev']==published['panelRev']
+    adjusted=cmd(published,actor='user',patch={'values':{'slant':0}})
+    assert adjusted['rev']==published['rev']+1 and adjusted['ui']==published['ui']
+    assert not np.array_equal(render(adjusted,0),render(published,0))
+    assert np.array_equal(render(cmd(adjusted,'undo'),0),render(published,0))
+
 def test_scope_frozen_and_invert(d):
     m=cmd(d,'stroke',stroke={'kind':'polygon','points':[[411,50],[523,50],[523,280],[411,280]]})
     original=render(m,0)
@@ -556,19 +578,33 @@ def test_isolated_panel_turn(d):
     with pytest.raises(Conflict):bridge.finish(job['id'],lease['lease'],panel=panel)
 
 def test_portrait_designer(d):
-    assert designer.compile_panel(d,{'portraits':[{}]})==dict(text='<Portrait />',scenes=[])
-    target=dict(category='skin',section='肤质',label='肤质 & "提亮" <Reset />')
-    panel=designer.compile_panel(d,dict(portraits=[target]))
+    d=cmd(d,'design',plan=proposal())
+    target=dict(category='face',section='脸型',label='轮廓 & "柔和" <Reset />',bind='warp.slant')
+    assert designer.describe(d,{'tool':'调色'})['labels']['warp.slant']=='斜向轮廓'
+    panel=designer.compile_panel(d,dict(portraits=[target,target],sliders=['warp.slant'],widgets=['WarpEditor']))
     job,_=bridge.enqueue(intent(d))
     lease=bridge.claim('panel',job['id'])
     assert bridge.finish(job['id'],lease['lease'],panel=panel)['status']=='done'
     saved=get(d['meta']['id'])
-    assert saved['ui']==[dict(type='Portrait',**target)] and not saved['scenes']
+    assert saved['ui']==[dict(type='Portrait',**target,min=-1,max=1,step=.01,unit='')] and not saved['scenes']
     assert saved['rev']==d['rev'] and saved['visual']==d['visual']
-    mixed=designer.compile_panel(d,dict(portraits=[dict(category='body')],sliders=['tone.ev'],widgets=['CompareView']))
-    assert [b['type'] for b in parse_panel(mixed['text'])]==['Portrait','Slider','CompareView']
-    for invalid in ([],[{}]*17,[{'section':'眼睛'}],[{'category':'face','section':'肤质'}],[{'bind':'tone.ev'}]):
+    mixed=designer.compile_panel(d,dict(portraits=[target],sliders=['tone.ev'],widgets=['CompareView']))
+    assert [b['type'] for b in parse_panel(mixed['text'],plan=d['state']['warp'])]==['Portrait','Slider','CompareView']
+    assert designer.compile_panel(d,dict(widgets=['WarpEditor']))['text']=='<WarpEditor />'
+    for invalid in ([],[{}],[target]*17,[{'section':'眼睛'}],[{'category':'face','section':'肤质'}],
+                    [{'bind':'warp.unknown'}],[dict(target,max=1.5)],[dict(target,step=-1)]):
         with pytest.raises(ValueError):designer.compile_panel(d,dict(portraits=invalid))
+
+def test_designer_live_sliders_only(d):
+    single=designer.compile_panel(d,dict(sliders=['tone.ev']))
+    assert parse_panel(single['text'])==[dict(type='Slider',bind='tone.ev',min=-5,max=5,step=.05)]
+    custom={'params':{'lift':.3}}
+    d['state']['custom']=custom
+    d['ui']=parse_panel('<Slider bind="custom.lift" label="提拉" min="0" max="1" step=".02" />',custom)
+    live=designer.compile_panel(d,dict(portraits=[dict(category='skin',section='面部提拉',bind='custom.lift')]))
+    control=parse_panel(live['text'],custom)[0]
+    assert (control['label'],control['min'],control['max'],control['step'])==('提拉',0,1,.02)
+    with pytest.raises(ValueError):designer.compile_panel(d,dict(portraits=[dict(bind='custom.lift',max=2)]))
 
 def test_stale_panel(d):
     a,_=bridge.enqueue(intent(d))

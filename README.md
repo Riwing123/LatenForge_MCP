@@ -61,10 +61,11 @@ When editing a photo in the Codex desktop app, the agent opens the WebUI in the 
 ## Try the interactive panel
 
 1. Open **Color → Smart** and drag the dot to adjust warmth and exposure together. Press Esc while dragging to cancel, or release the mouse button to record one edit.
-2. In **Shape**, browse example previews for **Face**, **Mouth**, **Skin** and **Body**. Combine adjustments, set the intensity and optionally add instructions. When you see **Linked to this chat**, click the send arrow. Codex picks up the request in the chat that opened the panel. Selections leave the photo untouched until an edit is submitted and applied. [Smart panels](docs/bridge.md#one-edit-one-receipt) can also include the same portrait controls.
-3. Type “Show the left and right contours on one graph and let me drag both curves.” Click the **panel icon** next to the send arrow. A separate agent designs the panel in the background. Panel updates stay out of the photo’s undo history.
+2. In **Shape**, choose examples for **Face**, **Mouth**, **Skin** or **Body**. A notice confirms the photo is unchanged. Combine adjustments, set the intensity and optionally add instructions. When you see **Linked to this chat**, click the send arrow. Codex picks up the request and tailors the edit to the photo.
+3. Open **Color → Smart** to [fine-tune that edit](docs/bridge.md#one-edit-one-receipt). Drag to preview changes and release to save. No additional Codex request is needed.
+4. If the edit has left and right contour controls, type “Show the left and right contours on one graph and let me drag both curves.” Click the **panel icon** next to the send arrow. A separate agent arranges the existing controls. Layout updates stay out of the photo’s undo history.
 
-To generate a panel, sign in to a compatible version of the Codex CLI. Design requests may use your account quota. The built-in designer receives only your brief, language, tool name, control point count, and field ranges. Keep private information out of the brief and field names, which may go to your model provider.
+To generate a panel, sign in to a compatible version of the Codex CLI. Design requests may use your account quota. The built-in designer receives only your brief, language, tool name, control point count, field names, labels and ranges. Keep private information out of these inputs, which may go to your model provider.
 
 The right panel links to its own conversation automatically. Sending an edit requires a signed-in Codex CLI and may use your account quota. The receipt shows progress and offers a retry on failure. The editor never falls back to a native portrait preset. Standalone browser tabs default to queue-only mode. [Conversation routing and recovery](docs/bridge.md#conversation-routing)
 
