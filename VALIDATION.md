@@ -24,10 +24,30 @@ From another PowerShell session, with Chrome and Playwright installed in the sys
 
 This runs the engine, stdio MCP smoke test, browser edits, editable design, bridge and offline masked exchange. For an additional live Codex design turn, run `py.exe -3.12 -m scripts.bridge_e2e --live`. It requires a signed-in compatible CLI and uses model quota. The live test submits a short design brief and field metadata.
 
+## Mask performance
+
+After changing the native sources, build with `.\scripts\build.ps1`. Run each of these benchmarks in a fresh process from the project root.
+
+```powershell
+foreach ($case in @('full','roi','edit')) {
+    .\.venv\Scripts\python.exe -m scripts.bench_masks $case
+}
+```
+
+The synthetic test uses a 6000 × 4000 mask, a 1020 × 680 segmentation map, nine strokes and a 13-pixel feather radius. Figures below are one Windows x64 run. The new process used C++ with no existing GPU context. Times cover mask calculation and result assembly, excluding image encoding and transport. The memory column measures the additional process peak working set across six calls.
+
+| Task | Before | After | Peak increase before → after |
+| --- | ---: | ---: | ---: |
+| First full mask | 733 ms | 126 ms | 253 → 98 MiB |
+| First 512 × 384 region | 732 ms | 14 ms | 254 → 11 MiB |
+| Change one brush point and return the full mask, median of five edits after initial render | 715 ms | 47 ms | 254 → 119 MiB |
+
+Each edited frame reused 22 of 24 tiles. The cache holds up to 96 MiB of 16-bit interiors. A stroke can still require rasterization of its full bounding box to preserve antialiased edges. The full benchmark differed from the previous pipeline by at most one 16-bit level after resampling and feathering. The region matched exactly. The OpenCL and C++ feathering tests compare pixel values directly, including inversion and odd image dimensions. Set `PHOTOCORE_REQUIRE_GPU=1` when running pytest to require the GPU comparison on a compatible machine.
+
 ## Local P0 checks
 
-- 25 engine and protocol tests passed, including lease expiry, cancellation, failed operation rollback, stale UI rejection, malformed scenes, mask protection and pixel comparisons.
-- All 21 MCP tools were discovered. The smoke test retrieved a document crop and preview without committing a photo revision.
+- 55 tests passed, including lease expiry, cancellation, failed operation rollback, stale UI rejection, malformed scenes, mask protection, tile invalidation, live updates and pixel comparisons.
+- All 23 MCP tools were discovered. The smoke test retrieved a compact document summary and both native and reduced crops without committing a photo revision.
 - Chrome exercised HQ-SAM, brush refinement, ViTMatte, layers, portrait presets, undo, redo, custom controls, GPU status, LUTs and export.
 - A browser preset request was claimed once through the SDK. An edit and receipt appeared in the UI. A new panel arriving during a drag did not interrupt the gesture.
 - The live panel designer returned a working scene while a separate contrast edit committed. The new panel preserved the photo head and visual hash.

@@ -66,14 +66,15 @@ def pc_landmarks(doc:str,kind:str='face')->list:
     if kind not in ['face','pose']:raise ValueError('expected face or pose')
     return s.request('landmarks/'+doc+'?kind='+kind)
 @m.tool()
-def pc_get(doc:str)->dict:
-    """Latest state, editable controls, history cursor, revision and locks."""
-    return s.get(doc)
+def pc_get(doc:str,compact:bool=False)->dict:
+    """Latest editable state. compact=true returns revision, locks, dimensions and mask counts without path coordinates."""
+    return s.get(doc,compact)
 @m.tool(structured_output=False)
-def pc_view(doc:str,source:str='current',rect:list[int]|None=None,edge:int=1280,head:int|None=None,patch:dict|None=None)->list[ImageContent]:
-    """Return a real image. Source current, original, overlay, diff, warp_diff, mask or base. Preview without saving via patch={"warp":plan} or {"values":{"yourId":0.4}}. Optional full-resolution [x,y,width,height] up to 16 MP."""
-    data=s.view(doc,source=source,patch=patch,rect=rect,edge=edge,head=head,format='png' if rect or source=='mask' else 'jpg')
-    return [ImageContent(type='image',data=base64.b64encode(data).decode(),mimeType='image/png' if rect or source=='mask' else 'image/jpeg')]
+def pc_view(doc:str,source:str='current',rect:list[int]|None=None,edge:int=1280,head:int|None=None,patch:dict|None=None,preview_edge:int|None=None)->list[ImageContent]:
+    """Source current, original, overlay, diff, warp_diff, mask or base. Trial via patch={"warp":plan} or {"values":{"yourId":0.4}}. rect=[x,y,w,h] returns full-resolution PNG up to 16 MP. For a smaller crop set preview_edge=512 (JPEG or 8-bit mask PNG)."""
+    png=source=='mask' or (rect and preview_edge is None)
+    data=s.view(doc,source=source,patch=patch,rect=rect,edge=edge,head=head,preview_edge=preview_edge,format='png' if png else 'jpg')
+    return [ImageContent(type='image',data=base64.b64encode(data).decode(),mimeType='image/png' if png else 'image/jpeg')]
 @m.tool()
 def pc_design(doc:str,base:int,plan:dict,scope:str='free',panel:str|None=None)->dict:
     """Publish your own document-pixel warp and optional MDX panel in one revision, no preset needed.
@@ -97,7 +98,8 @@ def pc_raw(doc:str,mode:str='inspect')->dict:
     return s.raw(doc,mode)
 @m.tool()
 def pc_edit(doc:str,base:int,operation:dict)->dict:
-    """Commit from observed rev. Examples: {"op":"edit","patch":{"tone":{"ev":0.2}}}, {"op":"stroke","stroke":{"kind":"path","path":"M 1 1 L 50 2 L 80 80 Z","mode":"add"}}, {"op":"segment","kind":"hq","points":[[0.5,0.5,1]]}, {"op":"segment","kind":"hair"}, {"op":"matte"}, {"op":"preset","kind":"jaw"}, {"op":"undo"}. No code execution."""
+    """Commit from observed rev. Examples: {"op":"edit","patch":{"tone":{"ev":0.2}}}, {"op":"stroke","stroke":{"kind":"path","path":"M 1 1 L 50 2 L 80 80 Z"}}, {"op":"segment","kind":"hq","points":[[0.5,0.5,1]]}, {"op":"matte"}, {"op":"preset","kind":"jaw"}, {"op":"undo"}.
+    Use {"op":"strokes","file":"..."} for a local .path or JSON stroke array, or pass strokes directly. {"op":"stroke","index":0,"stroke":{"opacity":0.6}} patches one existing stroke."""
     result=s.edit(doc,base,**operation)
     return {k:result[k] for k in ('rev','head','paused')}
 @m.tool()

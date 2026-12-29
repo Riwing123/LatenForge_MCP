@@ -8,6 +8,7 @@ export function setLanguage(next:Language){
 }
 document.documentElement.lang=lang==='zh'?'zh-CN':'en'
 const en:Record<string,string>={
+'蒙版缓存':'Mask cache','命中':'hits','蒙版图块':'Mask tiles',
 '跟随 Codex':'Follow Codex','停止跟随 Codex':'Stop following Codex','试调预览':'Unsaved preview','任务进度':'Task progress',
 '检查画面':'Inspect photo','定位关键点':'Detect landmarks','读取 RAW':'Read RAW','生成选区':'Select subject','精细抠图':'Refine matte','清空选区':'Clear selection','显影':'Develop','准备局部编辑':'Prepare local edit','本地算法':'Custom operation',
 '待 Codex 领取':'Waiting for Codex','待领取':'Queued','处理中':'Running','已完成':'Done','未完成':'Failed','已取消':'Cancelled','已过期':'Outdated','面板设计':'Panel design',

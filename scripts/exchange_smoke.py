@@ -1,5 +1,5 @@
 """Offline candidate hand-off. Use a synthetic sRGB test target, no photo or network providers."""
-import io,os
+import io,json,tempfile
 from pathlib import Path
 import numpy as np
 from PIL import Image
@@ -35,3 +35,23 @@ try:s.patch(k,d['rev'],test,rect)
 except ValueError:pass
 else:raise AssertionError('late candidate overwritten new version')
 print('PASS offline exchange and stale result rejection')
+with tempfile.TemporaryDirectory(dir=ROOT/'.runtime') as folder:
+    path=Path(folder)/'curves.path'
+    path.write_text('M 20 20 C 61 10 80 10 100 20 L 90 50 L 10 50 Z',encoding='utf8')
+    first=s.edit(k,applied['rev'],'strokes',file=path)
+    batch=path.with_suffix('.json')
+    batch.write_text(json.dumps([dict(kind='brush',points=[[23,77]],radius=10),
+                                 dict(kind='brush',points=[[23,77]],radius=4,mode='subtract')]),encoding='utf8')
+    second=s.edit(k,first['rev'],'strokes',file=batch)
+    assert second['rev']==first['rev']+1 and s.get(k,compact=True)['mask']['strokeCount']==4
+    assert s.pixels(k,[23,77,1,1],source='mask')[0,0]==0
+    updated=s.edit(k,second['rev'],'stroke',index=3,stroke={'opacity':.5})
+    assert 32000<s.pixels(k,[23,77,1,1],source='mask')[0,0]<33000
+    try:s.edit(k,updated['rev'],'strokes',strokes=[{'points':[[12,17]]},{'kind':'path','path':'M invalid'}])
+    except ValueError:pass
+    else:raise AssertionError('Invalid batch accepted')
+    assert s.get(k)['rev']==updated['rev']
+    restored=s.edit(k,updated['rev'],'undo')
+    assert restored['head']==second['head']
+    assert s.edit(k,restored['rev'],'undo')['head']==first['head']
+print('PASS local path, JSON batch, partial update, rollback and undo')

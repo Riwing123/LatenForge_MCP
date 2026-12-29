@@ -1,68 +1,18 @@
 """16-bit tile render, editable paths, constrained layers and checkpointed protection."""
-import ctypes as ct,math,re,tempfile,subprocess,sys,hashlib,json,threading
+import tempfile,subprocess,sys,hashlib,json,threading
 from pathlib import Path
 from PIL import Image
-import aggdraw
+from .native import native
+from .masks import alpha
 from . import warp,compute
-from .media import (np,cv,ROOT,PROJECT,CACHE,EXPORT,SRGB,array,put,proxy,encode,uuid,tifffile,os,filehash,sidecar,dark_master)
-native=ct.CDLL(str(ROOT/'build/photocore_v3.dll'))
-P=ct.c_void_p;I=ct.c_int
-native.render16.argtypes=[P]+[I]*6+[P,P,I,I,I,P,P,I,I,I,I,P,P]
-native.render16.restype=None
-native.blend16.argtypes=[P,P,P,I,ct.c_float,I]
-native.blend16.restype=None
-native.cube16.argtypes=[P,I,P,I,ct.c_float]
-native.cube16.restype=None
+from .media import (np,cv,ROOT,PROJECT,CACHE,EXPORT,SRGB,array,put,proxy,encode,uuid,tifffile,os,filehash,sidecar,dark_master,size_fit)
 keys='ev contrast highlights shadows sat temp tint fade vignette localEV localSat'.split()
 big_lock=threading.RLock()
-def vector(path,sx,sy):
-    parts=re.findall(r'[MLCZ]|[-+]?(?:\d*\.?\d+)(?:[eE][-+]?\d+)?|[^\s,]',path)
-    if not parts or parts[0]!='M' or parts[-1]!='Z':raise ValueError('请提供闭合的绝对 SVG 路径 M L C Z')
-    shape=aggdraw.Path()
-    ix=0
-    while ix<len(parts):
-        kind=parts[ix];ix+=1
-        if kind=='Z':shape.close();continue
-        n={'M':2,'L':2,'C':6}.get(kind)
-        if not n or ix+n>len(parts):raise ValueError('暂只支持绝对命令 M L C Z')
-        vals=[float(x)*(sx if i%2==0 else sy) for i,x in enumerate(parts[ix:ix+n])]
-        if not all(abs(v)<=1e6 for v in vals):raise ValueError('SVG 坐标过大')
-        {'M':shape.moveto,'L':shape.lineto,'C':shape.curveto}[kind](*vals)
-        ix+=n
-    return shape
 def resized(key,w,h):
     a=array(key)
     if a.ndim==3 and a.shape[2]==1:a=a[:,:,0]
     if a.shape[:2]==(h,w):return a
     return cv.resize(a,(w,h),interpolation=cv.INTER_AREA if a.shape[1]>w else cv.INTER_LINEAR)
-def alpha(m,d,w,h):
-    if not m['asset'] and not m['strokes'] and not m['invert']:return None
-    sx=w/d['w'];sy=h/d['h']
-    out=resized(m['asset'],w,h).copy() if m['asset'] else np.zeros((h,w),'uint16')
-    if out.ndim!=2 or out.dtype!=np.uint16:raise ValueError('蒙版格式不正确')
-    for stroke in m['strokes']:
-        if stroke['kind']=='path':
-            img=Image.new('L',(w,h))
-            pen=aggdraw.Draw(img);pen.path(vector(stroke['path'],sx,sy),aggdraw.Brush('white'));pen.flush()
-            mat=np.array(img)
-        else:
-            mat=np.zeros((h,w),'uint8')
-            pts=np.rint(np.asarray(stroke['points'])*[sx,sy]).astype('int32')
-            if stroke['kind']=='polygon':cv.fillPoly(mat,[pts],255,lineType=cv.LINE_AA)
-            else:
-                r=max(1,round(stroke['radius']*sx))
-                cv.polylines(mat,[pts],False,255,r*2,lineType=cv.LINE_AA)
-                for pt in (pts[0],pts[-1]):cv.circle(mat,tuple(pt),r,255,-1,lineType=cv.LINE_AA)
-        a=cv.convertScaleAbs(mat,alpha=stroke['opacity']).astype('uint16')*257
-        if stroke['mode']=='subtract':out=cv.multiply(out,65535-a,scale=1/65535.)
-        else:out=cv.add(a,cv.multiply(out,65535-a,scale=1/65535.))
-    if m['invert']:out=65535-out
-    sigma=m['feather']*sx
-    if sigma>.2:
-        # Three box filters approximate a Gaussian with cost independent of radius.
-        n=2*round(sigma)+1
-        for _ in range(3):out=cv.blur(out,(n,n))
-    return out
 def blend(dst,src,m,opacity=1,mode='normal'):
     if src.shape!=dst.shape or m.shape!=dst.shape[:2] or m.dtype!=np.uint16 or src.dtype!=np.uint16:
         raise ValueError('图层或 Alpha 与画布不匹配')
@@ -90,6 +40,11 @@ def render(doc,edge=1600,rect=None,source='current'):
         delta=cv.absdiff(render(doc,edge,rect),render(baseline,edge,rect))
         return cv.convertScaleAbs(delta,alpha=6/257.).astype('uint16')*257
     if rect:edge=0
+    if source=='mask':
+        w,h=size_fit(d['w'],d['h'],edge) if edge else (d['w'],d['h'])
+        m=alpha(s['mask'],d,w,h,rect)
+        if m is not None:return m
+        return np.zeros((rect[3],rect[2]) if rect else (h,w),'uint16')
     src=proxy(d['master'] if source=='original' else s['master'],edge)
     h,w=src.shape[:2];sx=w/d['w'];sy=h/d['h']
     if rect:
@@ -100,10 +55,8 @@ def render(doc,edge=1600,rect=None,source='current'):
     else:x,y,tw,th=0,0,w,h
     roi=np.s_[y:y+th,x:x+tw]
     if source in ('original','base'):return np.ascontiguousarray(src[roi])
-    usemask=source in ('overlay','mask') or s['tone']['localEV'] or s['tone']['localSat']
-    m=alpha(s['mask'],d,w,h) if usemask else None
-    if m is not None:m=np.ascontiguousarray(m[roi])
-    if source=='mask':return m if m is not None else np.zeros((th,tw),'uint16')
+    usemask=source=='overlay' or s['tone']['localEV'] or s['tone']['localSat']
+    m=alpha(s['mask'],d,w,h,rect) if usemask else None
     args=np.array([s['tone'][k] for k in keys],'float32')
     bounds=(x,y,tw,th)
     packed,base,moving,gate,field=warp.compile_motion(s,d,w,h,bounds)
@@ -121,14 +74,14 @@ def render(doc,edge=1600,rect=None,source='current'):
     def layers():
         for layer in s['layers']:
             if not layer['enabled'] or layer['opacity']==0:continue
-            a=alpha(layer['mask'],d,w,h)
+            a=alpha(layer['mask'],d,w,h,rect)
             if a is None:continue
             if layer['rgb']:over=resized(layer['rgb'],w,h)[roi]
             else:
                 over=np.empty_like(img)
                 over[:]=[int(layer['color'][i:i+2],16)*257 for i in (1,3,5)]
             if over.shape!=img.shape or over.dtype!=np.uint16:raise ValueError('图层格式不正确')
-            yield over,a[roi],layer['opacity'],['normal','screen','multiply'].index(layer['mode'])
+            yield over,a,layer['opacity'],['normal','screen','multiply'].index(layer['mode'])
     has_layers=bool(s['layers']) and not s['custom']
     active=args.any() or moving or field is not None
     on_gpu=False

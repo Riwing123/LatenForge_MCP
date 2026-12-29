@@ -28,6 +28,24 @@ Set `PHOTOCORE_AUTO_UI=0` for a background client to disable browser launch, fol
 
 Some short-lived Windows MCP clients stop their entire process tree on exit. To keep the editor available between those sessions, start it once from the parent process with `Studio().docs()` or `.\Start-PhotoCore.cmd --no-browser`. The supplied stdio smoke test does this automatically.
 
+## Masks and lightweight inspection
+
+Build the updated C++ engine with `.\scripts\build.ps1` before starting the studio. The current renderer loads `photocore_v4.dll`. Mask processing is automatic. OpenCL can run the three feather passes and inversion on large tiles when the device is ready. CPU execution uses the same C++ engine for small regions, wide filters and recovery after a device error. `pc_compute` reports tile and cache counts in `compute.masks`.
+
+Use any of these shortcuts independently.
+
+| Goal | Call |
+| --- | --- |
+| Inspect version, pause state, dimensions and stroke counts | `pc_get(doc, compact=True)` |
+| Review a crop without a full-size payload | `pc_view(doc, rect=[x,y,w,h], preview_edge=512)` |
+| Add an array of brush, polygon or path strokes in one revision | `pc_edit(doc, rev, {"op":"strokes","strokes":[...]})` |
+| Load strokes generated in a local script | `pc_edit(doc, rev, {"op":"strokes","file":"C:/work/mask.json"})` |
+| Update one existing stroke, preserving omitted fields | `pc_edit(doc, rev, {"op":"stroke","index":0,"stroke":{"opacity":0.6}})` |
+
+The SDK reads UTF-8 files locally. A `.path` file contains one closed absolute path using M, L, C and Z. A `.json` file contains a non-empty array of stroke objects. The limit is 8 MiB per file and 500 total strokes per mask. Indices start at zero and refer to the observed revision. An invalid batch leaves the revision unchanged.
+
+The crop remains in full document coordinates. The optional preview edge accepts 64–3200 pixels and never enlarges the crop. MCP returns JPEG for colour previews and 8-bit PNG for mask previews. Omit this argument to retain the full-size 16-bit PNG crop. Use `Studio.pixels` for exact sample values.
+
 ## One edit, one receipt
 
 The browser posts an intent when the user presses the arrow. It includes an ID, active document, revision, history head, tool, language, preset, zero-based person and point indices, optional focus rectangle and prompt. `pc_contexts` lists recently visible clients. The queue survives browser reloads. Poll using the SDK or `pc_next_event`. Use a specific key when a notification included one.

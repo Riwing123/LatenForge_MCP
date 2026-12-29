@@ -7,7 +7,7 @@ type Step={title:string,status:'running'|'done'|'failed'|'cancelled',ttl:number,
 type Activity={doc:string,received:number,focus?:boolean,stage?:Step,operation?:Step&{action:string,preview?:Frame}}
 const actions:Record<string,string>={
  import:'导入原片',view:'检查画面',landmarks:'定位关键点',raw:'读取 RAW',edit:'调整参数',
- stroke:'手工修正',segment:'生成选区',refine:'优化边缘',matte:'精细抠图',clear_mask:'清空选区',
+ stroke:'手工修正',strokes:'手工修正',segment:'生成选区',refine:'优化边缘',matte:'精细抠图',clear_mask:'清空选区',
  design:'局部修形',preset:'人像预设',film:'胶片模拟',develop:'显影',prepare:'准备局部编辑',
  patch:'导入补丁',fill:'添加填充',protect:'锁定选区内的像素',custom:'本地算法',ui:'智能面板',
  export:'导出',undo:'撤销',redo:'重做',goto:'切换版本',reset:'还原初始状态'

@@ -24,8 +24,8 @@ def clean_preview(d,patch):
         if not s.get('warp'):raise ValueError('未加载自主修形方案')
         s['warp']['enabled']=patch['warpEnabled']
     return {**d,'state':validate(s,d['meta'])}
-def freeze_mask(d):
-    meta=d['meta'];a=alpha(d['state']['mask'],meta,meta['w'],meta['h'])
+def freeze_mask(d,rect=None):
+    meta=d['meta'];a=alpha(d['state']['mask'],meta,meta['w'],meta['h'],rect)
     if a is None or not a.any():raise ValueError('请先选取需要处理的区域')
     return a
 def make_preset(meta,master,kind,person):
@@ -93,7 +93,19 @@ def apply(doc,body,actor):
         from .bridge import publish_text
         publish_text(d,body,fingerprint)
         return get(doc)
-    elif op=='stroke':s['mask']['strokes'].append(body['stroke'])
+    elif op=='stroke':
+        strokes=s['mask']['strokes']
+        if 'index' in body:
+            i=body['index']
+            if type(i)!=int or not 0<=i<len(strokes) or not isinstance(body['stroke'],dict):
+                raise ValueError('笔触序号或参数无效')
+            strokes[i]={**strokes[i],**body['stroke']}
+        else:strokes.append(body['stroke'])
+    elif op=='strokes':
+        batch=body.get('strokes')
+        if not isinstance(batch,list) or not batch or len(batch)+len(s['mask']['strokes'])>500:
+            raise ValueError('请提供非空笔触列表，蒙版最多 500 笔')
+        s['mask']['strokes'].extend(batch)
     elif op in ('segment','refine','matte'):
         key=put(render(d,2048)) if s.get('warp') or s['points'] or s['layers'] or s['custom'] else s['master']
         kind=body.get('kind','person')
@@ -129,18 +141,18 @@ def apply(doc,body,actor):
         x,y,w,h=map(int,body['rect'])
         if x<0 or y<0 or w<=0 or h<=0 or x+w>m['w'] or y+h>m['h']:raise ValueError('补丁超出文档范围')
         with big_lock:
-            a=freeze_mask(d)
+            a=freeze_mask(d,(x,y,w,h))
             patch=array(body['asset'])
             if body.get('resize') and patch.ndim==3 and patch.shape[2] in (3,4) and patch.shape[:2]!=(h,w):
                 if abs(patch.shape[1]*h/(patch.shape[0]*w)-1)>.005:raise ValueError('补丁宽高比偏差大于 0.5%，请先对齐')
                 patch=cv.resize(patch,(w,h),interpolation=cv.INTER_AREA if patch.shape[1]>w else cv.INTER_CUBIC)
             if patch.shape not in ((h,w,3),(h,w,4)) or patch.dtype!=np.uint16:raise ValueError('候选图与授权区域的分辨率不同')
             if patch.shape[2]==4:
-                a[y:y+h,x:x+w]=cv.multiply(a[y:y+h,x:x+w],patch[:,:,3],scale=1/65535.)
+                a=cv.multiply(a,patch[:,:,3],scale=1/65535.)
                 patch=patch[:,:,:3]
             z=np.zeros((m['h'],m['w'],3),'uint16');z[y:y+h,x:x+w]=patch
-            mat=np.zeros_like(a);mat[y:y+h,x:x+w]=a[y:y+h,x:x+w]
-            if not mat.any():raise ValueError('补丁和当前蒙版没有交集')
+            if not a.any():raise ValueError('补丁和当前蒙版没有交集')
+            mat=np.zeros((m['h'],m['w']),'uint16');mat[y:y+h,x:x+w]=a
             s['layers'].append(dict(name=label,rgb=put(z),mask=Mask(asset=put(mat),label='限定选区').model_dump()))
     elif op=='protect':
         if s['protection']:raise Conflict('请先解除当前保护区')

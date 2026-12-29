@@ -48,6 +48,7 @@ png = s.view(doc, head=d['head'], rect=[0, 0, min(768, d['meta']['w']), min(768,
 | 路径 | 执行方式 |
 | --- | --- |
 | 位移、调色、LUT、图层 | OpenCL 融合渲染，按显存预算缓存底图。局部位移网格只上传覆盖范围，输出缓冲复用。小图、超预算或设备异常时可走 C++ CPU 路径 |
+| 蒙版 | C++20 负责局部采样、笔触合成、反选和羽化。大图块可复用已启动的 OpenCL 设备执行羽化与反选。工作台的“计算设备”显示缓存命中和 CPU、GPU 图块数 |
 | HQ-SAM、ViTMatte | 优先 CUDA。重复点选时保留当前照片的一对特征张量，换图重新绑定。异常时先尝试普通推理，必要时转 CPU |
 | RAW 显影 | darktable 独立 OpenCL 工作进程，记录设备日志。失败可用 CPU 重试，显影参数仍需执行重算 |
 | 其他 | LibRaw 独立读数、MediaPipe、局部网格插值、部分蒙版运算和文件编码在 CPU 运行。外部 Python 算法自行决定设备 |
@@ -99,14 +100,16 @@ d = s.edit(doc, d['rev'], 'stroke', '手工补选',
 
 | 用途 | 接口 |
 | --- | --- |
-| 查找与查看 | pc_catalog、pc_open、pc_docs、pc_get、pc_view |
+| 查找与查看 | pc_catalog、pc_open、pc_link、pc_docs、pc_get、pc_view |
 | 原始数据及定位 | pc_raw、pc_landmarks |
 | 编辑和面板 | pc_edit、pc_panel、pc_design、pc_field、pc_canvas |
-| 双向通信 | pc_connect、pc_contexts、pc_next_event、pc_finish_event、pc_apply_event |
+| 双向通信 | pc_connect、pc_contexts、pc_next_event、pc_finish_event、pc_apply_event、pc_progress |
 | 计算设备 | pc_compute |
 | 局部候选与导出 | pc_prepare、pc_candidate、pc_export |
 
 - 观察源可选 current、original、base、diff、warp_diff、mask、overlay。原片视图是导入时的 RGB 底图。rect 是左上角及宽高，单位为正向工程像素，每次最多 1600 万像素。HQ-SAM 的点、框和 MCP 关键点使用 0 到 1 坐标。Python 的 s.landmarks 默认换算成工程像素，pixels=False 保留归一化坐标。SVG 是闭合绝对 M、L、C、Z。蒙版还接受 brush、polygon 和 subtract 模式。
+- `pc_view(doc, rect=[x,y,w,h], preview_edge=512)` 可缩小局部预览，彩色返回 JPEG，蒙版返回 8 位 PNG。省略 `preview_edge` 仍可获得原尺寸 16 位 PNG。坐标均按原尺寸计算。
+- 用 `pc_get(doc, compact=True)` 查版本、接管状态和笔数。给 `pc_edit` 传 `{"op":"strokes","file":"C:/work/selection.json"}` 可一次添加多笔并统一撤销。UTF-8 的 .json 文件放笔触数组，.path 文件放单条闭合路径。每个文件最大 8 MiB，每张蒙版最多 500 笔。修改首笔透明度可用 `{"op":"stroke","index":0,"stroke":{"opacity":0.6}}`。
 - `s.raw(doc,'sample',x=0,y=0,w=8,h=8)` 直接走 rawpy/LibRaw，坐标为未旋转的可见传感器区域。inspect、unpack、thumbnail、histogram、clipping 可独立调用。切勿将传感器坐标直接当成画布坐标。
 - 面板组件包括 Slider、PointEditor、CropView、MaskEditor、CompareView、Histogram、Reset。Slider 支持 tone.ev、tone.localEV、mask.feather、points.0.dx、points.0.dy、points.0.r、custom.xxx 等。示例内的任一控件可用本地 API 动态增加。
 - 可审核 [曲线示例](../examples/curve.py) 后调用 `.\pc.cmd install <文档ID> '@examples/params.json' --base <rev> --file examples/curve.py --panel examples/curve.panel --trust-code`。扩展只经本地 SDK 或 CLI 安装，按哈希确认。Python 子进程使用本机用户权限，**没有操作系统沙箱**。只载入自己信任的代码。单次限时 75 秒，输入与输出为同尺寸 RGB uint16。

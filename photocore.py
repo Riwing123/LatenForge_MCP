@@ -48,11 +48,20 @@ class Studio:
     def catalog(self,**options):return self.request('catalog?'+urlencode(options))
     def open_source(self,key):return self.request('catalog/open/'+key,{})
     def link(self,path):return self.request('link',{'path':str(Path(path).resolve())})
-    def get(self,doc):return self.request('doc/'+doc)
+    def get(self,doc,compact=False):return self.request('doc/'+doc+('?compact=1' if compact else ''))
     def progress(self,doc,title,status='running',completed=None,total=None):
         """Optional stage for long jobs. Never writes document state."""
         return self.request('progress/'+doc,dict(title=title,status=status,completed=completed,total=total))
     def edit(self,doc,base,op='edit',title=None,**kwargs):
+        if op=='strokes' and 'file' in kwargs:
+            # Only the trusted local SDK resolves paths. No path is sent to the web service.
+            path=Path(kwargs.pop('file'))
+            if 'strokes' in kwargs or str(path).startswith(('\\\\','//')) or path.suffix.lower() not in ('.path','.json') or not path.is_file():
+                raise ValueError('请指定一个本地 .path 或 .json 笔触文件')
+            with path.open('rb') as stream:data=stream.read(8*1024**2+1)
+            if len(data)>8*1024**2:raise ValueError('笔触文件不能超过 8 MiB')
+            text=data.decode('utf-8-sig')
+            kwargs['strokes']=([dict(kind='path',path=text.strip())] if path.suffix.lower()=='.path' else json.loads(text))
         body={'base':base,'op':op,'title':title or op,'request':uuid.uuid4().hex,**kwargs}
         return self.request('change/'+doc,body)
     def connect(self,thread=''):
@@ -145,7 +154,7 @@ def main():
     elif k=='catalog':out=s.catalog(q=d,**obj())
     elif k=='index':out=s.index(d,a.recursive)
     elif k=='open':out=s.open_source(d)
-    elif k=='get':out=s.get(d)
+    elif k=='get':out=s.get(d,**obj())
     elif k=='progress':out=s.progress(d,**obj())
     elif k=='history':out=s.request('history/'+d)
     elif k=='raw':out=s.raw(d,a.arg or 'inspect')

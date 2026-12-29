@@ -1,4 +1,5 @@
-import os,sys,asyncio
+import os,sys,asyncio,base64,io,json
+from PIL import Image
 from mcp.client.stdio import StdioServerParameters,stdio_client
 from mcp.client.session import ClientSession
 from photocore import Studio
@@ -25,6 +26,15 @@ async def run():
             p=await s.call_tool('pc_view',{'doc':doc['id'],'rect':[12,12,128,128]})
             print('ROI read completed')
             assert not p.is_error and p.content[0].type=='image'
+            info=await s.call_tool('pc_get',{'doc':doc['id'],'compact':True})
+            data=info.structured_content or json.loads(info.content[0].text)
+            assert data['rev']==doc['rev'] and 'strokeCount' in data['mask'] and 'state' not in data
+            for source,fmt in [('mask','PNG'),('current','JPEG')]:
+                small=await s.call_tool('pc_view',{'doc':doc['id'],'rect':[12,12,128,96],'preview_edge':64,'source':source})
+                assert not small.is_error
+                with Image.open(io.BytesIO(base64.b64decode(small.content[0].data))) as image:
+                    assert image.size==(64,48) and image.format==fmt
+                    if source=='mask':assert image.mode=='L'
             preview=await s.call_tool('pc_view',{'doc':doc['id'],'rect':[12,12,128,128],
                 'patch':{'warp':{'title':'Preview','controls':[{'id':'test','label':'test','value':1,'pulls':[{'x':60,'y':60,'dx':5,'r':30}]}]}}})
             assert not preview.is_error and preview.content[0].type=='image'

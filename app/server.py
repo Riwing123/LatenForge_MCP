@@ -7,7 +7,7 @@ from starlette.concurrency import run_in_threadpool
 from xml.etree.ElementTree import ParseError
 import asyncio,os,secrets,logging,shutil,uuid,json
 from .live import Live,Progress
-from .media import ROOT,PROJECT,OBJECTS,CACHE,EXPORT,RAW,TYPES,Path,cv,np,encode,import_master,read_raw,proxy,put,decode,rawpy
+from .media import ROOT,PROJECT,OBJECTS,CACHE,EXPORT,RAW,TYPES,Path,cv,np,encode,import_master,read_raw,proxy,put,decode,rawpy,size_fit
 from .state import get,catalog,add,history,Conflict
 from .pixels import render,big_lock,export
 from .actions import apply,clean_preview
@@ -120,7 +120,16 @@ def diag():
     return dict(project=str(PROJECT),compute=compute.status(),inference=inference.status(),develop=darktable.diagnostic,pid=os.getpid(),libraw=rawpy.libraw_version,darktable=darktable.EXE.exists(),
         models={p.name:p.stat().st_size for p in vision.MODELS.iterdir() if p.suffix in ['.task','.tflite','.onnx']})
 @app.get('/api/doc/{doc}')
-def read(doc:str):return get(doc)
+def read(doc:str,compact:bool=False):
+    d=get(doc)
+    if not compact:return d
+    def summary(mask):
+        return dict(label=mask['label'],asset=mask['asset'],invert=mask['invert'],
+                    feather=mask['feather'],strokeCount=len(mask['strokes']))
+    return {**{key:d[key] for key in ('rev','head','paused','panelRev')},
+            'meta':{key:d['meta'][key] for key in ('id','name','w','h')},
+            'mask':summary(d['state']['mask']),
+            'layers':[dict(name=layer['name'],mask=summary(layer['mask'])) for layer in d['state']['layers']]}
 @app.get('/api/history/{doc}')
 def hist(doc:str):return history(doc)
 @app.get('/api/thumb/{doc}')
@@ -154,8 +163,17 @@ def view(doc:str,body:dict,request:Request):
         rect=[x,y,w,h]
     edge=max(128,min(int(body.get('edge',1600)),3200))
     fmt=body.get('format','jpg')
+    preview_edge=body.get('preview_edge')
+    if preview_edge is not None and (not rect or type(preview_edge)!=int or not 64<=preview_edge<=3200 or fmt=='stats'):
+        raise ValueError('局部预览需要 rect，最长边为 64 至 3200 像素')
     with big_lock if rect else __import__('contextlib').nullcontext():
         img=render(d,edge,rect,source)
+        if preview_edge is not None:
+            if max(img.shape[:2])>preview_edge:
+                img=cv.resize(img,size_fit(img.shape[1],img.shape[0],preview_edge),interpolation=cv.INTER_AREA)
+            if source=='mask':
+                img=cv.convertScaleAbs(img,alpha=1/257.)
+                fmt='png'
         if fmt=='stats':
             return {'width':img.shape[1],'height':img.shape[0],'mean':img.mean(axis=(0,1)).tolist(),
                     'rgb': [np.histogram(img[:,:,k],bins=256,range=(0,65536))[0].tolist() for k in range(3)] if img.ndim==3 else []}

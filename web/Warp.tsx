@@ -109,6 +109,11 @@ export function Compute(){
    <div className="line"><span>{tr("像素引擎")}</span><span>{tr(gpu.mode==='cpu'?'CPU':gpu.backend==='idle'?'尚未运行':gpu.backend)} {gpu.lastMs!=null&&gpu.lastMs+' ms'}</span></div>
    <div className="line"><span>{tr("底图显存缓存")}</span><span>{gpu.cachedMiB} MiB</span></div>
    {gpu.fallback&&<p className="hint">{gpu.fallback}</p>}
+    {gpu.masks&&<>
+      <div className="line"><span>{tr("蒙版缓存")}</span><span>{gpu.masks.cachedMiB} MiB · {gpu.masks.hits} {tr("命中")}</span></div>
+      <div className="line"><span>{tr("蒙版图块")}</span><span>CPU {gpu.masks.cppTiles} · GPU {gpu.masks.gpuTiles}</span></div>
+      {gpu.maskFallback&&<p className="hint">{gpu.maskFallback}</p>}
+    </>}
    <div className="line"><span>darktable</span><span>{tr(d.develop.status==='idle'?'尚未显影':d.develop.status)}</span></div>
    {d.develop.fallback&&<p className="hint">{d.develop.fallback}</p>}
    <h3>{tr("推理 · 首选 ")}{d.inference.requested.toUpperCase()}</h3>

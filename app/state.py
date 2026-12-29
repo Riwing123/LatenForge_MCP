@@ -126,8 +126,8 @@ def validate(s,d):
     for m in [obj.mask]+[l.mask for l in obj.layers]:
         for stroke in m.strokes:
             if stroke.kind=='path':
-                from .pixels import vector
-                vector(stroke.path,1,1)
+                from .masks import validate_path
+                validate_path(stroke.path)
             elif not stroke.points or any(abs(x)>1000000 or abs(y)>1000000 for x,y in stroke.points):raise ValueError('笔触无效')
     return obj.model_dump(mode='json')
 def dump(d):return json.dumps(d,separators=(',',':'),ensure_ascii=False,allow_nan=False)
