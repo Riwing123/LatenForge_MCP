@@ -11,8 +11,14 @@ import jaw from '../examples/panels/jaw.json'
 
 type EventRow={id:string,kind:'edit'|'panel',prompt:string,preset:string,portrait?:Choice[],receipt:string,status:string,rev:number,person:number,tool:Tool,point:number|null,region:number[]|null}
 const client=crypto.randomUUID()
+// Send the complete ID. Never resolve a truncated UUID against pending edits.
+function editId(){
+ const alphabet='0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+ return 'LF-'+Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>alphabet[b&31]).join('')
+}
 const statusText:Record<string,string>={queued:'待领取',running:'处理中',failed:'未完成',done:'已完成',cancelled:'已取消',superseded:'已过期'}
 const failures:Record<string,string>={
+ codex_queue_failed:'无法投递到当前对话，请检查 Codex CLI 后重试',
  designer_unavailable:'请检查 Codex 登录',codex_unavailable:'无法启动 Codex，请检查登录和 CLI',
  codex_wake_failed:'未能唤醒对话，请重试',codex_unclaimed:'Codex 未领取请求，请重试',
  codex_timeout:'等待 Codex 超时，请重试',photo_changed:'照片已更新，请重新发送'
@@ -92,7 +98,7 @@ export function Bridge({viewer,follow,toggleFollow,doc,tool,person,point,portrai
     const selection=retry?{tool:retry.tool,preset:retry.preset,portrait:retry.portrait||[],person:retry.person,point:retry.point,region:retry.region}:{}
     send(true)
     try{
-       await api('bridge/submit',{...context,...selection,...(kind==='panel'?{portrait:[],preset:''}:{}),id:crypto.randomUUID(),kind,prompt})
+       await api('bridge/submit',{...context,...selection,...(kind==='panel'?{portrait:[],preset:''}:{}),id:kind==='edit'?editId():crypto.randomUUID(),kind,prompt})
        if(!retry){
           write(old=>old.trim()===prompt?'':old)
           if(kind==='edit'&&preset)clearPreset()
@@ -128,7 +134,7 @@ export function Bridge({viewer,follow,toggleFollow,doc,tool,person,point,portrai
       return <div className="receipt" key={row.id} data-status={row.status}>
         <button onClick={()=>toggle(!expanded)} aria-expanded={expanded} title={receipt||label(row)}>
           {row.status==='running'?<LoaderCircle className="spin"/>:row.status==='done'?<Check/>:null}
-          <span>{tr(row.kind==='edit'&&row.status==='queued'?(bound?'已发送至 Codex':'待 Codex 领取'):statusText[row.status])}</span>
+          <span>{tr(row.kind==='edit'&&row.status==='queued'?'待 Codex 领取':statusText[row.status])}</span>
           <span>{receipt||label(row)}</span>
           {!i&&!expanded&&items.length>1&&<small>+{items.length-1}</small>}
         </button>

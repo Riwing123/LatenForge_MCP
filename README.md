@@ -67,7 +67,7 @@ When editing a photo in the Codex desktop app, the agent opens the WebUI in the 
 
 To generate a panel, sign in to a compatible version of the Codex CLI. Design requests may use your account quota. The built-in designer receives only your brief, language, tool name, control point count, field names, labels and ranges. Keep private information out of these inputs, which may go to your model provider.
 
-The right panel links to its own conversation automatically. Sending an edit requires a signed-in Codex CLI and may use your account quota. The receipt shows progress and offers a retry on failure. The editor never falls back to a native portrait preset. Standalone browser tabs default to queue-only mode. [Conversation routing and recovery](docs/bridge.md#conversation-routing)
+The right panel links to its own conversation automatically. To work from other photo folders on Windows, run `.\scripts\install_skill.ps1` once from this checkout to link the [Latent Forge skill](.agents/skills/latent-forge/SKILL.md). The chat receives a single line with the skill name and request ID. Sending an edit requires a signed-in Codex CLI and may use your account quota. The receipt shows progress and offers a retry on failure. The editor never falls back to a native portrait preset. Standalone browser tabs default to queue-only mode. [Conversation routing and recovery](docs/bridge.md#conversation-routing)
 
 Edit photos in multiple conversations at once. The top of each panel lists queued and running edits for that chat. A blue dot appears in the top-right corner of a filmstrip thumbnail when an edit is ready. Click the photo to dismiss its dot. Conversations share photo history, so stale edits cannot overwrite a newer version.
 

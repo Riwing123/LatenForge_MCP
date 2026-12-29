@@ -34,7 +34,9 @@ class Studio:
                     r=c.post(self.url+path,headers=headers,files=files)
                 if not r.is_success:raise ValueError(r.text)
                 return r.json()
-        c=http.client.HTTPConnection('127.0.0.1',self.port,timeout=300)
+        # Detect blocked loopback connections quickly. Rendering and exporting
+        # still get the full timeout once the studio has accepted a connection.
+        c=http.client.HTTPConnection('127.0.0.1',self.port,timeout=3)
         try:
             data=None if body is None else json.dumps(body,allow_nan=False).encode()
             # Only reconnect before sending any bytes. A committed write must
@@ -44,6 +46,7 @@ class Studio:
                 if not auto:raise
                 headers['X-Agent']=start()
                 c.connect()
+            c.sock.settimeout(300)
             c.request('GET' if body is None else 'POST','/api/'+path,data,{**headers,'Content-Type':'application/json'})
             r=c.getresponse()
             payload=r.read()

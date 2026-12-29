@@ -338,7 +338,7 @@ def test_portrait_selection_round_trip(d):
     choices=[dict(group='嘴型 · 3D 丰唇',label='花瓣唇',value=40),
              dict(group='修脸 · 脸型',label='下颌',value=-12,side='left',direction='收窄')]
     expected=[dict(choices[0],side='both',direction='增强'),choices[1]]
-    data=dict(intent(d,'edit'),portrait=choices,prompt='')
+    data=dict(intent(d,'edit'),id='LF-1VK38Q9A2G4STB7M',portrait=choices,prompt='')
     key,doc=data['id'],data['doc']
     bridge.context({k:v for k,v in data.items() if k in bridge.Context.model_fields},a)
     assert bridge.contexts(a)[0]['portrait']==expected and not bridge.contexts(b)
@@ -348,7 +348,10 @@ def test_portrait_selection_round_trip(d):
     with pytest.raises(Conflict):bridge.enqueue(dict(data,portrait=choices[:1]),a)
     with pytest.raises(Conflict):bridge.enqueue(data,b)
     assert not bridge.claim(key=key,thread=b) and not bridge.recent(doc,b)
+    assert not bridge.claim(key=key[:-1],thread=a)
+    assert not bridge.claim(key=key.lower(),thread=a)
     job=bridge.claim(key=key,thread=a)
+    assert not bridge.claim(key=key,thread=a)
     assert job['portrait']==expected and not job['preset']
     assert get(doc)['rev']==d['rev'] and get(doc)['state']==d['state']
     cmd(d,event=dict(job,receipt='ok'),patch={'tone':{'ev':.1}})

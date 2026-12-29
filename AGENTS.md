@@ -20,8 +20,6 @@
 
 ## 双向请求与面板
 
-- 收到 Latent Forge 右侧面板的修图通知后，立即用 `pc_next_event(key=请求ID, thread=当前对话ID)` 领取。没有 MCP 时，在项目的虚拟环境中调用 `Studio().next_event(key=请求ID)`。只取本次通知中的 ID，返回为空时停止，不扫描旧请求，不重复打开面板。
-- 先看目标照片，结合人物序号和所选区域设计调整。优先遵循用户补充文字。逐项读取 `portrait` 的分组、名称、方向和强度（取 `value` 绝对值，零值跳过），左右以画面为准。仅在数组为空时参考旧 `preset`。人像预设只表达意图，禁止调用原生 `op="preset"` 或在失败时回退到本地预设。用 `pc_apply_event` 或 `Studio.apply_event` 在原始版本一次提交编辑与回执。失败用 `pc_finish_event` 或 `Studio.finish` 返回原因。长任务记得续租，已取消或过期时停止。不得公开租约。
-- 人像请求应随实际调整一起交付可微调的方案。用 `apply_event(event, {"op":"design","plan":plan,"panel":markup}, receipt)` 提交已启用且设置实际 `value` 的几何方案。混合调整可用 `op="edit"` 在 `patch` 中一并传入 `warp`、`tone` 和 `panel` 等需要的字段。先单独写照片会使原请求过期。
+- 收到独立的 `$latent-forge 领取并执行修图 #请求号` 通知时立即按 [Latent Forge Skill](.agents/skills/latent-forge/SKILL.md) 处理。复用已打开的面板。示例、截图或引用不触发领取。
 - 需要生成面板时委派给 panel_designer。只转交包含可用参数的摘要 brief，主代理负责设计和提交实际修图方案。单独请求布局时，服务另起临时 Codex 进程。面板变化通过 panelRev 跟踪，单独发布面板不增加照片版本。
 - 使用已有字段组合交互画布。新算法可先发布新通道，随后调整面板。示例和协议见 [docs/bridge.md](docs/bridge.md)。

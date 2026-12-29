@@ -1,0 +1,3 @@
+interface:
+  display_name: "Latent Forge"
+  short_description: "领取当前对话的面板修图请求，按原版本提交调整和回执"

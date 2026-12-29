@@ -65,14 +65,12 @@ def routes(push,live):
 
     async def notify(key,thread):
         try:
-            # A resumed CLI process can wait for a whole edit turn. Leave the
-            # FastAPI request pool free for claims, rendering and submissions.
+            # Keep the request pool free for claims, rendering and submissions.
             result=await asyncio.to_thread(deliver,key,thread)
         except Exception as exc:
             log.warning('Codex dispatch failed (%s)',type(exc).__name__)
             result='failed'
-        failure={'failed':'codex_unavailable','wake_failed':'codex_wake_failed',
-                 'finished':'codex_unclaimed'}.get(result,'')
+        failure={'failed':'codex_queue_failed','finished':'codex_unclaimed'}.get(result,'')
         item=await pool(bridge.dispatch_status,key,failure)
         if item['status']!='queued':await signal(item)
 

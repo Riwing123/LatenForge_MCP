@@ -11,7 +11,7 @@ const en:Record<string,string>={
 '排队中':'Queued','修图完成，点击查看':'Edit complete. Click to view.',
 '选好后发送给 Codex':'Select, then send to Codex','补充要求（可选）':'Add details (optional)','取消选择':'Clear selection',
 '已绑定当前对话':'Linked to this chat','已绑定指定对话':'Linked to a chat','正在连接':'Connecting','未绑定对话 · 仅排队':'No chat linked · Queue only',
-'对话已断开，请重新打开面板':'Link lost. Reopen the panel.','已发送至 Codex':'Sent to Codex','照片已更新，请重新发送':'Photo changed. Send again.',
+'对话已断开，请重新打开面板':'Link lost. Reopen the panel.','无法投递到当前对话，请检查 Codex CLI 后重试':'Could not queue in this chat. Check the Codex CLI and retry.','照片已更新，请重新发送':'Photo changed. Send again.',
 '无法启动 Codex，请检查登录和 CLI':'Check the Codex CLI and sign-in','未能唤醒对话，请重试':'Could not wake the chat. Retry.',
 'Codex 未领取请求，请重试':'Request unclaimed. Retry.','等待 Codex 超时，请重试':'Codex timed out. Retry.',
 '对话连接已失效，请在 Codex 中重新打开工作台':'Reopen the editor in your Codex chat.',
