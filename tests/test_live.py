@@ -26,7 +26,7 @@ def test_no_external_browser_and_fast_results_replay(monkeypatch):
     now=[12.]
     live=Live(7926,clock=lambda:now[0])
     with live.track(req(False),A,'edit'):pass
-    assert live.pending is None
+    assert not live.pending
     with live.track(req(),A,'segment'):pass
     with live.track(req(),B,'view'):pass
     event=watch(live,A).get_nowait()
@@ -47,7 +47,50 @@ def test_panel_arguments_only_for_interactive_agents():
     assert 'codexPanel' not in doc and 'codexPanel' not in doc['meta']
     assert live.with_panel(req(False),doc) is doc
     assert 'codexPanel' not in live.with_panel(req(),{'meta':{'id':A+'&other=1'}})
-    assert live.pending is None
+    assert not live.pending
+
+
+def test_bound_panel_per_thread_with_independent_follow():
+    import uuid
+    a,b=str(uuid.uuid4()),str(uuid.uuid4())
+    live=Live(7926)
+    def url(thread,doc):
+        return live.with_panel(req(thread=thread),{'meta':{'id':doc}})['codexPanel']['target']['url']
+    def key(thread,doc):return url(thread,doc).split('#pc=')[1]
+    assert a not in url(a,A)
+    assert key(a,A)==key(a,B)!=key(b,A)
+    assert live.panel_thread(key(b,A))==b
+    assert not live.panel_thread(b)
+    v=live.attach('a')
+    w=live.attach('b')
+    live.watch(v,dict(event='watch',doc=A,panel=key(a,A),follow=True,visible=True))
+    live.watch(w,dict(event='watch',doc=B,panel=key(b,B),follow=True,visible=True))
+    with live.track(req(thread=a),C,'view'):pass
+    assert v.queue.get_nowait()['focus'] and w.queue.empty()
+    live.detach('a')
+    with live.track(req(thread=a),B,'view'):pass
+    assert w.queue.empty()
+    v=live.attach('a2')
+    live.watch(v,dict(event='watch',doc=C,panel=key(a,C),follow=True))
+    assert v.queue.get_nowait()['doc']==B
+    w=live.attach('b2')
+    live.watch(w,dict(event='watch',doc=B,panel=key(b,B),follow=True))
+    assert w.queue.empty()
+    with live.track(req(thread=b),B,'edit'):pass
+    assert live._snapshot(B,a)['operation']['action']=='view'
+    assert live._snapshot(B,b)['operation']['action']=='edit'
+
+def test_finishing_a_background_edit_keeps_user_focus():
+    import uuid
+    thread=str(uuid.uuid4())
+    live=Live(7926)
+    v=live.attach('linked')
+    live.watch(v,dict(event='watch',doc=A,panel=live.panel_key(thread),follow=True,visible=True))
+    with live.track(req(thread=thread),B,'edit',focus=False):pass
+    with live.track(req(),C,'view'):pass
+    assert v.queue.empty()
+    with live.track(req(thread=thread),A,'edit',focus=False):pass
+    assert v.queue.qsize()==2 and not v.queue.get_nowait().get('focus')
 
 
 def test_launcher_requires_explicit_browser_opt_in(monkeypatch):
@@ -91,7 +134,7 @@ def test_slow_import_cannot_steal_focus_from_a_newer_one():
     live=Live(7927)
     with live.track(req(imported=A),'','import'):
         with live.track(req(imported=B),'','import'):pass
-    assert live.pending[0]==B
+    assert live.pending[''][0]==B
 
 
 def test_import_failure_and_stage_lifecycle():

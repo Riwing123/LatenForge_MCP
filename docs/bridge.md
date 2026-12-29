@@ -13,12 +13,12 @@ args = ['C:\src\LatenForge_MCP\mcp_bridge.py']
 For an interactive photo edit, the Codex desktop agent opens the WebUI in the **right panel of the current chat**. After choosing the photo with `pc_link(path)`, `pc_open(source_id)` or `pc_get(doc, compact=True)`, pass the returned `codexPanel` object directly to the host's `open_in_codex` tool before the first preview or edit. The SDK and CLI return the same field. For example, a local document could return the following arguments.
 
 ```json
-{"placement":"right","target":{"type":"browser","url":"http://127.0.0.1:7926/?doc=0123456789abcdef0123"}}
+{"placement":"right","target":{"type":"browser","url":"http://127.0.0.1:7926/?doc=0123456789abcdef0123#pc=<opaque-panel-key>"}}
 ```
 
-Reuse the panel for the task. Listing photos, reading metadata for an inquiry and checking the queue require no panel. If the host tool is unavailable, share the local URL and continue. The local server never starts a system browser. It starts on demand on port 7926. The diagnostic CLI command `doctor` checks an already running service.
+The SDK and CLI read `CODEX_THREAD_ID` from the calling process. For an MCP server without that variable, supply the actual current thread UUID as `thread` to `pc_link`, `pc_open` or `pc_get`. Keep the entire URL including the fragment. Reuse this panel for the task. Listing photos, reading metadata for an inquiry and checking the queue require no panel. If the host tool is unavailable, share the local URL only with the current user and continue. The service starts on demand on port 7926. The diagnostic CLI command `doctor` checks an already running service.
 
-The server publishes tool activity through the editor's existing WebSocket. It reuses a matching tab or selects one available follower, preferring a visible tab. **Follow Codex** is per tab. Switch it off to stay on the current photo. A pause, unsent text, a local draft or an active gesture can prevent a switch. Saved changes still synchronize. No conversation binding, agent polling or additional tool calls are required.
+The server publishes tool activity through the editor's existing WebSocket. For a bound conversation it reuses a matching tab or selects one available follower in that conversation, preferring a visible tab. **Follow Codex** is per tab. Switch it off to stay on the current photo. A pause, unsent text, a local draft or an active gesture can prevent a switch. Saved changes still synchronize across tabs.
 
 `pc_view` previews with a patch and source `current` can temporarily overlay the matching image or crop. The editor uses the exact returned bytes without a second render. Only the four most recent previews of at most 4 MiB each are retained in memory, for at most 25 seconds. Display ends after 20 seconds or when the revision changes. Larger previews still reach the caller. Previews never enter history. Local editing, comparison and mask views take priority.
 
@@ -54,7 +54,13 @@ The crop remains in full document coordinates. The optional preview edge accepts
 
 ## One edit, one receipt
 
-The browser posts an intent when the user presses the arrow. It includes an ID, active document, revision, history head, tool, language, preset, zero-based person and point indices, optional focus rectangle and prompt. `pc_contexts` lists recently visible clients. The queue survives browser reloads. Poll using the SDK or `pc_next_event`. Use a specific key when a notification included one.
+The browser posts an intent when the user presses the arrow. It includes an ID, active document, revision, history head, tool, language, zero-based person and point indices, optional focus rectangle and prompt. `pc_contexts` lists recently visible clients. A prompt, portrait selection or legacy preset is sufficient to send. WebUI and event edits reject the native `preset` operation.
+
+Each item in `portrait` identifies a `group`, `label`, `side` (image left, right or both), `direction` and signed integer `value`. Use the direction and the absolute magnitude from 0 to 100. Skip zero and give the prompt priority. Read the legacy `preset` only if `portrait` is empty. The shared layout designer never receives the portrait draft.
+
+Stream `<Portrait />` to expose the picker in a smart panel. For a focused block, set `category` to `face`, `mouth`, `skin` or `body`. A category accepts an optional Chinese `section` name from the [section list](guide.zh-CN.md#codex-与类-mdx-面板). For example, append `<Portrait category="skin" section="肤色" />` after `<Portrait category="mouth" />`. Up to 16 blocks can share a document's browser draft. Image history stays unchanged while the layout streams. The designer can return `{"portraits":[{"category":"skin","section":"肤色"}]}` without a canvas.
+
+On notification, immediately claim that key with `pc_next_event(key=key, thread=current_thread_id)` or `Studio().next_event(key=key)`. Stop on an empty response. Inspect the photo, interpret the preset and prompt, and use `pc_apply_event` or `Studio.apply_event` for the final operation. Keep the lease private. The following example demonstrates the separate, unbound queue.
 
 ```python
 from photocore import Studio
@@ -80,13 +86,25 @@ This example consumes one queued request. Run it in a test project. A working ag
 | Atomic edit and reply | pc_apply_event | apply_event(event, operation, receipt) |
 | Reply, renew or fail | pc_finish_event | finish(event, receipt, status) |
 | Publish an interactive surface | pc_canvas | panel(document, scenes, text) |
-| Optional thread notifications | pc_connect | connect(thread) |
+| Manually link standalone tabs | pc_connect | connect(thread) |
 
-Claims expire in 10 minutes. Renew before expiry with status `renew`. An expired lease can be reclaimed. The atomic path checks ownership, original revision, pause state and cancellation inside the same transaction as the edit. A cancelled event cannot commit through this path. Cancellation does not roll back ordinary SDK edits already made independently.
+Claims expire in 10 minutes. Renew before expiry with status `renew`. Unbound requests can be reclaimed after expiry. A bound request fails after 5 minutes without a claim or if the lease expires. The atomic path checks ownership, original revision, pause state and cancellation inside the same transaction as the edit. A cancelled event cannot commit through this path. Cancellation does not roll back ordinary SDK edits already made independently.
 
-### Optional conversation notification
+### Conversation routing
 
-Run `.\pc.cmd connect <thread-uuid>` to bind the running studio to an explicitly chosen Codex thread. Run `.\pc.cmd disconnect` to unbind. You can also set `PHOTOCORE_CODEX_THREAD` before startup. The server invokes `codex queue --thread … --message … --resume` with the event ID, not the free-form edit text. This requires a CLI with queue support, access to the target session and a compatible daemon. A queued notification cannot guarantee an automatic wake-up. The UI marks a request as running only after a consumer actually claims it. A disconnected agent can still use `.\pc.cmd claim`, `pc_next_event` or the Python SDK. Never share the claim token.
+Only authenticated SDK calls can register a thread ID. The studio issues a per-conversation panel key and keeps the mapping in memory. The tab presents this key on bridge requests and WebSocket subscription. Keep the binding URL private. After a service restart, obtain a fresh `codexPanel` from the original chat. An invalid key disables sending and cannot fall back to another conversation. Loading a panel or reconnecting never dispatches old tickets.
+
+Send starts a targeted Codex turn using the signed-in CLI. This can consume account quota. The message contains the request ID and instructions for retrieving it. The prompt and photo stay in the studio until the agent retrieves them. With a running local daemon the studio uses `codex queue --thread … --message … --resume`. Without the daemon it uses `codex exec resume <thread-uuid> …`. An explicit session ownership conflict queues the ticket for the existing owner. Only a successful claim changes the receipt to **Running**. Check CLI availability, sign-in and access to that session if delivery fails. Retry from the receipt while the revision is current.
+
+Plain browser URLs default to a standalone queue. To route those tabs explicitly, run `.\pc.cmd connect <thread-uuid>` or set `PHOTOCORE_CODEX_THREAD` before startup. Run `.\pc.cmd disconnect` to unbind. This setting has no effect on a linked Codex panel.
+
+### Concurrent edits and unread results
+
+Each conversation can submit edits for several photos. Dispatch runs independently of API request handling. A second request for the same photo in one conversation waits for the first to finish or be cancelled before it can be submitted. If two conversations edit the same revision, the first commit saves its changes and invalidates the other claim. Photo history is shared. Requests, selections, progress and unread markers belong to the conversation that sent them.
+
+The editor refreshes `GET /api/bridge/overview` on connection, photo changes and inbox notifications, even for background documents. It returns active requests and unread completions with the ticket ID, document ID, original revision, status, update time and unread flag. Only a successful edit submitted through `apply_event` creates an unread marker. A reply alone, failed edit, cancellation or ordinary manual adjustment does not.
+
+Opening a result explicitly acknowledges that ticket with `POST /api/bridge/seen/{key}`. Duplicate acknowledgements are safe. An old acknowledgement cannot clear a newer result. Refreshing the page and automatically following a preview leave the unread flag intact.
 
 ### 面板设计代理
 

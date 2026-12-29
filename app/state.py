@@ -83,8 +83,27 @@ class State(Base):
     xmp:str|None=None
     protection:dict|None=None
     custom:dict|None=None
+
+MAX_PORTRAIT_BLOCKS=16
+PORTRAIT_SECTIONS={
+    'face':('脸型','比例','面部','眼睛','鼻子','眉毛'),
+    'mouth':('嘴型',),
+    'skin':('肤质','肤色','祛瑕','祛纹','面部丰盈','面部提拉'),
+    'body':('一键身材','比例','局部'),
+}
+class PortraitWidget(Base):
+    category:Literal['face','mouth','skin','body']|None=None
+    section:str|None=None
+    label:str|None=None
+    @model_validator(mode='after')
+    def valid_section(self):
+        if self.section is not None and self.section not in PORTRAIT_SECTIONS.get(self.category,()):
+            raise ValueError('请指定与人像分类匹配的子页')
+        return self
+
 def parse_panel(text,custom=None,plan=None):
     blocks=[]
+    portraits=0
     for line in text.splitlines():
         s=line.strip()
         if not s:continue
@@ -92,6 +111,12 @@ def parse_panel(text,custom=None,plan=None):
         if not s.startswith('<'):blocks.append({'type':'note','label':s});continue
         if not s.endswith('/>') or '<!' in s or '<?' in s:raise ValueError('面板组件须独占一行并闭合')
         node=ET.fromstring(s)
+        if node.tag=='Portrait':
+            portraits+=1
+            if portraits>MAX_PORTRAIT_BLOCKS:raise ValueError('人像组件过多')
+            widget=PortraitWidget.model_validate(node.attrib)
+            blocks.append(dict(type=node.tag,**widget.model_dump(exclude_none=True)))
+            continue
         if node.tag not in ('Slider','PointEditor','MaskEditor','CompareView','CropView','Histogram','Reset','WarpEditor','WarpDifference'):raise ValueError('未注册组件 '+node.tag)
         if len(node) or set(node.attrib)-{'label','bind','min','max','step','unit'}:raise ValueError('未知组件属性')
         b=dict(node.attrib,type=node.tag)
@@ -151,6 +176,7 @@ with db(True) as c:
     CREATE TABLE IF NOT EXISTS inbox(id TEXT PRIMARY KEY, doc TEXT, kind TEXT, at REAL, updated REAL,
         status TEXT, data TEXT, receipt TEXT, lease TEXT, expires REAL);
     CREATE INDEX IF NOT EXISTS pending ON inbox(kind,status,at);
+    CREATE TABLE IF NOT EXISTS edit_unread(channel TEXT, doc TEXT, ticket TEXT, PRIMARY KEY(channel,doc));
     CREATE TABLE IF NOT EXISTS requests(doc TEXT, request TEXT, fingerprint TEXT, PRIMARY KEY(doc,request));
     """)
 def add(meta):
@@ -200,6 +226,11 @@ def commit(doc,base,actor,title,s,act='edit',target=None,request='',fingerprint=
                 AND json_extract(data,'$.rev')=?""",(time.time(),event.get('receipt','')[:360],
                 doc,event['id'],event['lease'],time.time(),base))
             if not changed.rowcount:raise Conflict('Request closed, expired or stale')
+            # Write the notice with the pixels and receipt. Never infer unread
+            # edits from old receipts or from a reply without an edit.
+            c.execute("""INSERT OR REPLACE INTO edit_unread(channel,doc,ticket)
+                SELECT coalesce(json_extract(data,'$._channel'),''),doc,id FROM inbox WHERE id=?""",
+                (event['id'],))
         head,redo,paused=row['head'],json.loads(row['redo']),row['paused']
         if act=='pause':paused=int(not paused)
         elif act=='undo':
@@ -218,4 +249,7 @@ def commit(doc,base,actor,title,s,act='edit',target=None,request='',fingerprint=
                            (doc,head,time.time(),actor,title[:80],dump(checked))).lastrowid
             redo=[]
         c.execute('UPDATE docs SET head=?,rev=rev+1,redo=?,paused=? WHERE id=?',(head,dump(redo),paused,doc))
+        # Queued or claimed edits from any chat no longer own the base version.
+        c.execute("""UPDATE inbox SET status='superseded',receipt='photo_changed',updated=?,lease='',expires=0
+            WHERE kind='edit' AND status IN ('queued','running') AND doc=?""",(time.time(),doc))
         if request:c.execute('INSERT INTO requests VALUES(?,?,?)',(doc,request,fingerprint))

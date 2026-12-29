@@ -5,9 +5,11 @@ from urllib.parse import urlencode
 import http.client, urllib.parse
 ROOT=Path(__file__).resolve().parent
 class Studio:
-    def __init__(self,port=None):
+    def __init__(self,port=None,*,thread=None):
         self.port=port or int(os.getenv('PHOTOCORE_PORT','7926'))
         self.url=f'http://127.0.0.1:{self.port}/api/'
+        # A fork can share CODEX_SESSION_ID with its parent. Route only by thread.
+        self.thread=thread
     def request(self,path,body=None,files=None):
         key=ROOT/f'.runtime/agent-{self.port}.key'
         auto=self.port==7926 and path!='doctor' and os.getenv('PHOTOCORE_AUTOSTART','1')!='0'
@@ -16,6 +18,11 @@ class Studio:
             ensure_studio(from_client=True)
             return key.read_text().strip()
         headers={'X-Agent':start() if auto and not key.is_file() else key.read_text().strip()}
+        thread=os.getenv('CODEX_THREAD_ID') if self.thread is None else self.thread
+        if thread:
+            try:headers['X-PC-Thread']=str(uuid.UUID(thread))
+            except ValueError:
+                if self.thread is not None:raise
         if os.getenv('PHOTOCORE_AUTO_UI')=='0':headers['X-PC-Auto-UI']='0'
         if files:
             import httpx
@@ -65,7 +72,7 @@ class Studio:
         body={'base':base,'op':op,'title':title or op,'request':uuid.uuid4().hex,**kwargs}
         return self.request('change/'+doc,body)
     def connect(self,thread=''):
-        """Bind a Codex session UUID until shutdown, or disconnect with an empty string."""
+        """Bind standalone tabs until shutdown. An empty string clears that binding."""
         return self.request('bridge/thread',dict(thread=thread))
     def apply_event(self,event,operation,receipt=''):
         """Commit one operation and its receipt atomically at the originally observed revision."""

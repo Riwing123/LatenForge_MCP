@@ -8,6 +8,14 @@ export function setLanguage(next:Language){
 }
 document.documentElement.lang=lang==='zh'?'zh-CN':'en'
 const en:Record<string,string>={
+'排队中':'Queued','修图完成，点击查看':'Edit complete. Click to view.',
+'选好后发送给 Codex':'Select, then send to Codex','补充要求（可选）':'Add details (optional)','取消选择':'Clear selection',
+'已绑定当前对话':'Linked to this chat','已绑定指定对话':'Linked to a chat','正在连接':'Connecting','未绑定对话 · 仅排队':'No chat linked · Queue only',
+'对话已断开，请重新打开面板':'Link lost. Reopen the panel.','已发送至 Codex':'Sent to Codex','照片已更新，请重新发送':'Photo changed. Send again.',
+'无法启动 Codex，请检查登录和 CLI':'Check the Codex CLI and sign-in','未能唤醒对话，请重试':'Could not wake the chat. Retry.',
+'Codex 未领取请求，请重试':'Request unclaimed. Retry.','等待 Codex 超时，请重试':'Codex timed out. Retry.',
+'对话连接已失效，请在 Codex 中重新打开工作台':'Reopen the editor in your Codex chat.',
+'这张照片已有修图请求，请等待完成或先取消':'An edit is pending for this photo. Wait or cancel it first.',
 '蒙版缓存':'Mask cache','命中':'hits','蒙版图块':'Mask tiles',
 '跟随 Codex':'Follow Codex','停止跟随 Codex':'Stop following Codex','试调预览':'Unsaved preview','任务进度':'Task progress',
 '检查画面':'Inspect photo','定位关键点':'Detect landmarks','读取 RAW':'Read RAW','生成选区':'Select subject','精细抠图':'Refine matte','清空选区':'Clear selection','显影':'Develop','准备局部编辑':'Prepare local edit','本地算法':'Custom operation',

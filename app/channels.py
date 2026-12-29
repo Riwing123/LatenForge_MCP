@@ -2,23 +2,35 @@
 import asyncio,os,logging,time
 from fastapi import APIRouter,Request,HTTPException
 from starlette.concurrency import run_in_threadpool as pool
-from . import bridge,designer
+from . import bridge,designer,dispatch
 from .state import get,Conflict
 
-def routes(push):
+def routes(push,live):
     api=APIRouter(prefix='/api/bridge')
     log=logging.getLogger('uvicorn.error')
     jobs=set()
-    thread=os.getenv('PHOTOCORE_CODEX_THREAD','')
+    manual_thread=os.getenv('PHOTOCORE_CODEX_THREAD','')
+    port=int(os.getenv('PHOTOCORE_PORT','7926'))
+    def target(req,*,required=False):
+        if req.state.actor=='agent':return req.state.thread or manual_thread
+        # Never fall back to a global conversation for an expired panel.
+        if 'x-pc-panel' in req.headers:
+            thread=live.panel_thread(req.headers['x-pc-panel'])
+            if not thread and required:raise Conflict('对话连接已失效，请在 Codex 中重新打开工作台')
+            return thread or None
+        return manual_thread
     @api.post('/thread')
     def connect(body:dict,req:Request):
         import uuid
-        nonlocal thread
+        nonlocal manual_thread
         agent(req)
-        thread=str(uuid.UUID(body['thread'])) if body.get('thread') else ''
-        return {'connected':bool(thread)}
+        manual_thread=str(uuid.UUID(body['thread'])) if body.get('thread') else ''
+        return {'connected':bool(manual_thread)}
     @api.get('/connection')
-    def connection():return {'threadBound':bool(thread),'panels':os.getenv('PHOTOCORE_PANEL_MODE','cli')}
+    def connection(req:Request):
+        bound=target(req)
+        return {'threadBound':bool(bound),'panelBound':bool(bound and 'x-pc-panel' in req.headers),
+                'panels':os.getenv('PHOTOCORE_PANEL_MODE','cli')}
     workers=asyncio.Semaphore(2)
     def spawn(coro):
         t=asyncio.create_task(coro)
@@ -27,7 +39,8 @@ def routes(push):
     def agent(req):
         if req.state.actor!='agent':raise HTTPException(403)
     async def signal(item):
-        await push(dict(event='inbox',doc=item['doc'],id=item['id'],status=item['status']))
+        # The socket is shared. Let each tab retrieve only its own requests.
+        await push(dict(event='inbox',doc=item['doc']))
         if item['kind']=='panel' and item['status']=='done':
             await push(dict(event='panel',doc=item['doc']))
     async def design(key):
@@ -46,34 +59,71 @@ def routes(push):
                 try:result=await pool(bridge.finish,key,job['lease'],'failed','designer_unavailable')
                 except Conflict:return
             await signal(result)
+    def deliver(key,thread):
+        if bridge.dispatch_status(key)['status']=='queued':
+            return dispatch.deliver(key,thread,port)
+
     async def notify(key,thread):
         try:
-            if not await pool(designer.notify_thread,key,thread):log.warning('Codex notification not delivered')
-        except Exception:log.warning('Codex notification unavailable. Intent remains in the inbox.')
+            # A resumed CLI process can wait for a whole edit turn. Leave the
+            # FastAPI request pool free for claims, rendering and submissions.
+            result=await asyncio.to_thread(deliver,key,thread)
+        except Exception as exc:
+            log.warning('Codex dispatch failed (%s)',type(exc).__name__)
+            result='failed'
+        failure={'failed':'codex_unavailable','wake_failed':'codex_wake_failed',
+                 'finished':'codex_unclaimed'}.get(result,'')
+        item=await pool(bridge.dispatch_status,key,failure)
+        if item['status']!='queued':await signal(item)
+
+    async def watch_edit(key):
+        # WebSocket delivers normal state changes. Bound unanswered tickets
+        # also need an explicit terminal state when a process exits or stalls.
+        while True:
+            await asyncio.sleep(10)
+            item=await pool(bridge.dispatch_status,key)
+            if item['status'] not in ('queued','running'):
+                if item['status'] in ('failed','superseded'):await signal(item)
+                return
     @api.post('/context')
-    def context(body:dict):return bridge.context(body)
+    def context(body:dict,req:Request):
+        thread=target(req)
+        return bridge.context(body,thread) if thread is not None else {'ok':False}
     @api.get('/contexts')
     def contexts(req:Request):
         agent(req)
-        return bridge.contexts()
+        return bridge.contexts(target(req))
+    @api.get('/overview')
+    def overview(req:Request):
+        thread=target(req)
+        return bridge.overview(thread) if thread is not None else {'items':[]}
+    @api.post('/seen/{key}')
+    async def seen(key:str,req:Request):
+        doc=await pool(bridge.seen,key,target(req,required=True))
+        if doc:await push(dict(event='inbox',doc=doc))
+        return {'ok':True}
     @api.get('/recent/{doc}')
-    def recent(doc:str):return bridge.recent(doc)
+    def recent(doc:str,req:Request):
+        thread=target(req)
+        return bridge.recent(doc,thread) if thread is not None else []
     @api.post('/submit')
-    async def submit(body:dict):
-        item,created=await pool(bridge.enqueue,body)
+    async def submit(body:dict,req:Request):
+        thread=target(req,required=True) if body.get('kind')=='edit' else ''
+        item,created=await pool(bridge.enqueue,body,thread)
         if created:
             await signal(item)
             if item['kind']=='panel':
                 if os.getenv('PHOTOCORE_PANEL_MODE','cli')=='cli':spawn(design(item['id']))
             elif thread:
                 spawn(notify(item['id'],thread))
+                spawn(watch_edit(item['id']))
         return item
     @api.post('/claim')
     async def claim(body:dict,req:Request):
         agent(req)
         deadline=time.monotonic()+max(0,min(float(body.get('wait',0)),25))
         while True:
-            item=await pool(bridge.claim,body.get('kind','edit'),body.get('key',''),body.get('doc',''))
+            item=await pool(bridge.claim,body.get('kind','edit'),body.get('key',''),body.get('doc',''),target(req))
             if item:
                 await signal(item)
                 if item['kind']=='panel':
@@ -88,8 +138,8 @@ def routes(push):
         await signal(item)
         return item
     @api.post('/cancel/{key}')
-    async def cancel(key:str):
-        item=await pool(bridge.finish,key,status='cancelled')
+    async def cancel(key:str,req:Request):
+        item=await pool(bridge.finish,key,status='cancelled',cancel_thread=target(req,required=True))
         await signal(item)
         return item
     return api

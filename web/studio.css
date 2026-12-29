@@ -10,7 +10,18 @@ button:disabled{opacity:.48;cursor:default}
 button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid white;outline-offset:2px}
 button svg,.line svg,.sectionTitle svg{height:17px;width:17px;stroke-width:1.7;flex:none}
 small{color:var(--faint);font-size:12px}
-main{height:100dvh;display:grid;grid-template-rows:58px minmax(0,1fr) 100px}
+main{height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr) 100px}
+.studioTop{min-width:0}
+.studioTop header{height:58px}
+.editStatus,.editStatus>div{display:flex;align-items:center;min-width:0}
+.editStatus{margin:0 12px 7px;padding:0 6px 0 12px;gap:12px;border-radius:8px;background:#19191b;font-size:12px}
+.editStatus strong{font-weight:550;white-space:nowrap;align-self:flex-start;line-height:32px}
+.editStatus>div{flex:1;flex-wrap:wrap;max-height:64px;overflow-y:auto;column-gap:6px}
+.editStatus button{min-height:32px;min-width:0;flex:none;max-width:100%;color:#d2d2d5;gap:6px}
+.editStatus button[aria-current=true]{color:white}
+.editStatus button span{overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
+.editStatus button svg,.editPending svg{width:14px;height:14px}
+.editStatus button[data-status=running] svg,.editPending .spin{color:var(--accent)}
 header,footer,.logo,.headBtns,.stamp,.source,.sectionTitle,.line,.count,.summary,.exif,.histTitle,.options,.tabs,.zoomrow,.zoomControls{display:flex;align-items:center}
 header{gap:24px;padding:0 20px}
 .logo{gap:9px}
@@ -107,6 +118,9 @@ footer{padding:0 22px;gap:12px;min-width:0}
 .strip button{padding:3px;position:relative;width:84px;height:70px;flex:none;border:2px solid transparent;border-radius:8px;overflow:hidden}
 .strip img{width:100%;height:100%;border-radius:4px;object-fit:cover}
 .strip button.picked{border-color:white}
+.editUnread,.editPending{position:absolute;top:5px;right:5px;border-radius:50%}
+.editUnread{width:10px;height:10px;background:#419dff;box-shadow:0 0 0 2px #10141d,0 1px 5px #0006}
+.editPending{display:grid;place-items:center;width:20px;height:20px;background:#101012eb;color:white}
 .strip span{position:absolute;bottom:8px;left:8px;font-size:11px;font-weight:500;color:white;background:#000b;border-radius:3px;padding:1px 3px}
 .summary{min-width:145px;align-items:flex-end;flex-direction:column;font-size:13px;white-space:nowrap}
 .summary span{max-width:210px}
@@ -124,7 +138,9 @@ footer{padding:0 22px;gap:12px;min-width:0}
  .zoomrow{justify-content:flex-end}.zoomControls{left:14px;transform:none}aside fieldset{padding-left:14px;padding-right:9px}footer{padding:0 7px;gap:4px}
 }
 @media(max-width:700px){
- main{grid-template-rows:52px minmax(0,1fr) 70px}
+ main{grid-template-rows:auto minmax(0,1fr) 70px}
+ .studioTop header{height:52px}
+ .editStatus{margin:0 7px 4px;gap:6px}
  h1{font-size:16px}.logo{gap:6px}.logo svg{width:21px}.source{display:none}header{gap:4px}.headBtns{gap:0}
  .headBtns button,.headBtns .take,.headBtns .take+button{min-width:34px;min-height:42px;padding:0 7px}
  .headBtns .primary{font-size:12px;padding:0 12px;min-height:34px;margin-left:4px}.headBtns .primary svg{display:none}
@@ -207,6 +223,13 @@ footer{padding:0 22px;gap:12px;min-width:0}
 .logo h1{letter-spacing:-.8px;white-space:nowrap}
 .language{font-size:12px;font-weight:650}
 .bridge{padding:15px 12px 0 20px}
+.bridgeState,.bridgeState span,.presetHint{display:flex;align-items:center;gap:6px}
+.bridgeState{justify-content:space-between;min-height:23px;margin-bottom:5px;color:var(--muted);font-size:12px}
+.bridgeState span::before{content:"";width:6px;height:6px;border-radius:50%;background:#d7a358;flex:none}
+.bridgeState[data-bound=true] span::before{background:#94ce9f}
+.bridgeState button{min-height:23px;border-radius:6px;background:#352620;color:#ffa788;font-size:12px}
+.bridgeState button svg,.presetHint svg{width:13px;height:13px}
+.presetHint{font-size:12px}
 .bridge form{display:flex;align-items:center;border:1px solid #404043;border-radius:10px;padding:3px 4px;background:#111113}
 .bridge form:focus-within{border-color:var(--accent)}
 .bridge form input{background:transparent;color:var(--text);border:none;outline:none;min-width:0;flex:1;padding:6px;font-size:13px}

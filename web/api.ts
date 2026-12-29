@@ -6,9 +6,24 @@ export type Meta={id:string,name:string,rev:number,w:number,h:number,raw:boolean
 export type State={warp?:import('./Warp').Warp,look?:{asset:string,name:string,strength:number},tone:Record<string,number>,mask:Mask,points:Point[],layers:Layer[],panel:string,master:string,dt:any[],protection:any,custom:any}
 export type Doc={panelRev:number,panelText:string,schema:string,scenes:import('./InteractiveCanvas').Scene[],visual:string,meta:Meta,head:number,rev:number,paused:boolean,undo:boolean,redo:boolean,state:State,ui:any[]}
 export type Act=(op:string,title:string,extra?:Record<string,unknown>)=>Promise<void>
+function readPanelKey(){
+ const panel=new URLSearchParams(location.hash.slice(1)).get('pc')
+ return panel===null?'':/^[\w-]{32}$/.test(panel)?panel:'invalid'
+}
+export let panelKey=readPanelKey()
+// The host can reuse a localhost tab by changing only its URL fragment.
+window.addEventListener('hashchange',()=>{
+ const key=readPanelKey()
+ if(key===panelKey)return
+ panelKey=key
+ window.dispatchEvent(new Event('pc-panel'))
+})
 export async function api(path:string,body?:any,binary=false,signal?:AbortSignal):Promise<any>{
  const form=body instanceof FormData
- const r=await fetch('/api/'+path,{method:body?'POST':'GET',headers:{'x-pc':'1',...(!form&&body?{'Content-Type':'application/json'}:{})},body:body?(form?body:JSON.stringify(body)):undefined,signal})
+ const headers:Record<string,string>={'x-pc':'1'}
+ if(panelKey&&path.startsWith('bridge/'))headers['x-pc-panel']=panelKey
+ if(!form&&body)headers['Content-Type']='application/json'
+ const r=await fetch('/api/'+path,{method:body?'POST':'GET',headers,body:body?(form?body:JSON.stringify(body)):undefined,signal})
  if(!r.ok){const e=await r.json().catch(()=>({}));throw Error(e.error||e.detail||'本地服务暂不可用')}
  return binary?r.blob():r.json()
 }

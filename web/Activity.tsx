@@ -1,6 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react'
 import {Check,LoaderCircle,TriangleAlert,X} from 'lucide-react'
 import {tr} from './i18n'
+import {panelKey} from './api'
 
 export type Frame={token:string,head:number,rev:number,rect:[number,number,number,number]|null}
 type Step={title:string,status:'running'|'done'|'failed'|'cancelled',ttl:number,completed?:number,total?:number}
@@ -16,12 +17,12 @@ const states={running:'处理中',done:'已完成',failed:'未完成',cancelled:
 
 // One subscription per tab, shared with document updates. A focus suggestion
 // can be declined locally even if the server saw an earlier idle state.
-export function useActivity(id:string,blocked:boolean){
+export function useActivity(id:string,blocked:boolean,editing:Set<string>){
  const [follow,setFollow]=useState(()=>sessionStorage.getItem('forge.follow')!=='0')
  const [activity,set]=useState<Activity>()
  const socket=useRef<WebSocket|null>(null),pointer=useRef(false)
- const state=useRef({id,blocked,follow})
- state.current={id,blocked,follow}
+ const state=useRef({id,blocked,follow,editing})
+ state.current={id,blocked,follow,editing}
  function available(){
    return state.current.follow&&!state.current.blocked&&!pointer.current&&
      !document.querySelector<HTMLInputElement>('.bridge input')?.value&&
@@ -30,18 +31,21 @@ export function useActivity(id:string,blocked:boolean){
  function watch(){
    const ws=socket.current
    if(ws?.readyState===WebSocket.OPEN)ws.send(JSON.stringify({
-     event:'watch',doc:state.current.id,follow:state.current.follow&&!state.current.blocked,visible:!document.hidden
+     event:'watch',panel:panelKey,doc:state.current.id,follow:state.current.follow&&!state.current.blocked,visible:!document.hidden
    }))
  }
  useEffect(watch,[id,blocked,follow])
  useEffect(()=>{
    const down=()=>{pointer.current=true},up=()=>{pointer.current=false}
+   const rebind=()=>{set(undefined);watch()}
+   window.addEventListener('pc-panel',rebind)
    window.addEventListener('pointerdown',down,true)
    window.addEventListener('pointerup',up,true)
    window.addEventListener('pointercancel',up,true)
    window.addEventListener('blur',up)
    document.addEventListener('visibilitychange',watch)
    return()=>{
+     window.removeEventListener('pc-panel',rebind)
      window.removeEventListener('pointerdown',down,true)
      window.removeEventListener('pointerup',up,true)
      window.removeEventListener('pointercancel',up,true)
@@ -56,8 +60,11 @@ export function useActivity(id:string,blocked:boolean){
  }
  function receive(next:Activity,open:(id:string,canSwitch:()=>boolean)=>void){
    if(next.doc&&state.current.id!==next.doc){
-     if(!next.focus||!available())return
-     open(next.doc,available)
+     // A background request can inspect or render a photo after the user
+     // has moved on to another one. Keep the user's selection in that case.
+     const canSwitch=()=>!state.current.editing.has(next.doc)&&available()
+     if(!next.focus||!canSwitch())return
+     open(next.doc,canSwitch)
    }
    if(!next.doc&&!available())return
    set({...next,received:performance.now()})

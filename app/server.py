@@ -32,6 +32,10 @@ def same_origin(req):
 async def guard(req:Request,call_next):
     agent=secrets.compare_digest(req.headers.get('x-agent',''),APIKEY)
     req.state.actor='agent' if agent else 'user'
+    req.state.thread=''
+    if agent and req.headers.get('x-pc-thread'):
+        try:req.state.thread=str(uuid.UUID(req.headers['x-pc-thread']))
+        except ValueError:return Response(status_code=400)
     req.state.live=agent and live.enabled and req.headers.get('x-pc-auto-ui')!='0'
     if not same_origin(req):return Response(status_code=403)
     if req.url.path.startswith('/api') and not agent:
@@ -95,10 +99,10 @@ async def progress(doc:str,body:Progress,request:Request):
     if request.state.actor!='agent':raise HTTPException(403)
     if request.state.live:
         await run_in_threadpool(get,doc)
-        live.report(doc,body)
+        live.report(doc,body,request.state.thread)
     return dict(status=body.status)
 from .channels import routes
-app.include_router(routes(push))
+app.include_router(routes(push,live))
 @app.get('/api/docs')
 def docs():return catalog()
 @app.get('/api/catalog')
@@ -187,8 +191,12 @@ def view(doc:str,body:dict,request:Request):
 async def change(doc:str,body:dict,request:Request):
     actor=request.state.actor
     if actor=='user' and body.get('op') in ('custom','ui'):raise ValueError('请通过本地 SDK 发布')
+    if body.get('op')=='preset' and (actor=='user' or 'event' in body):
+        raise ValueError('人像预设请发送给 Codex 设计')
     if 'event' in body and (actor!='agent' or body.get('op')=='ui'):raise HTTPException(403)
-    with live.track(request,doc,body.get('op','edit'),body.get('title')):
+    # An edit requested from the filmstrip may finish while the user is
+    # working on another photo. Refresh the result without taking their focus.
+    with live.track(request,doc,body.get('op','edit'),body.get('title'),focus='event' not in body):
         d=await run_in_threadpool(apply,doc,body,actor)
         if body.get('op')=='ui':
             await push(dict(event='panel',doc=doc,panelRev=d['panelRev']))

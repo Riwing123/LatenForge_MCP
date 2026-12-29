@@ -4,11 +4,11 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright,expect
 from photocore import ROOT,Studio
 
-s=Studio(7927)
+s=Studio(7927,thread='30c11a9f-c298-4504-a10d-e7063654b739')
 assert Path(s.request('doctor')['project']).resolve()==ROOT/'.runtime/Qa.pcore'
 rows=s.docs()
 a,b=(row['id'] for row in rows[:2])
-url=s.url[:-4]
+urls={doc:s.get(doc,True)['codexPanel']['target']['url'] for doc in (a,b)}
 errors=[]
 with sync_playwright() as pw:
     browser=pw.chromium.launch(channel='chrome',headless=True)
@@ -17,12 +17,12 @@ with sync_playwright() as pw:
         p=context.new_page()
         p.set_default_timeout(12000)
         p.on('pageerror',lambda error:errors.append(str(error)))
-        p.goto(url+'?doc='+doc)
+        p.goto(urls[doc])
         p.locator('.stamp .online').wait_for()
         p.locator('.frame img').first.wait_for()
         return p
     p=page(a)
-    def current(doc):expect(p).to_have_url(url+'?doc='+doc)
+    def current(doc):expect(p).to_have_url(urls[doc])
     status=p.locator('.liveStatus')
     frame=p.locator('.agentFrame')
     follow=p.locator('.follow')

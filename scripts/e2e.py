@@ -74,13 +74,24 @@ with sync_playwright() as pw:
         step('图层');commit('添加填充')
         slide('不透明度',43);p.get_by_label('混合模式').select_option('multiply')
         p.wait_for_timeout(300);assert at()['state']['layers'][0]['mode']=='multiply'
-        step('修形');commit('收拢下颌')
+        step('修形')
+        # UI selections only set the Codex intent. Exercise the editing tools
+        # below with explicit SDK fixtures, never by sending a real chat request.
+        def choose(label,kind):
+            before=at()['rev']
+            step(label)
+            expect(btn(label)).to_have_attribute('aria-pressed','true')
+            assert at()['rev']==before
+            edit('preset',kind=kind)
+            saved(before+1)
+        choose('收拢下颌','jaw')
         expect(p.get_by_text('控制点 · 2')).to_be_visible()
+        step('下颌 A 1')
         p.get_by_text('原尺寸采样').wait_for();shot('face')
         slide('水平位移',5);assert at()['state']['points'][0]['dx']==5
-        step('体型');commit('舒展肩线')
+        step('美体');step('局部');choose('舒展肩线','shoulders')
         assert len(at()['state']['points'])==4
-        step('嘴型');commit('饱满唇形')
+        step('嘴型');choose('饱满唇形','lips')
         assert len(at()['state']['points'])==6
         step('接管');expect(p.locator('.stamp')).to_have_text('已接管')
         try:edit('reset')

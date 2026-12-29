@@ -4,7 +4,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright,expect
 from photocore import ROOT,Studio
 
-s=Studio(7927)
+s=Studio(7927,thread='')
 assert Path(s.request('doctor')['project']).resolve()==ROOT/'.runtime/Qa.pcore'
 doc=s.docs()[0]['id']
 def read():return s.get(doc)
@@ -31,25 +31,33 @@ with sync_playwright() as pw:
         page.goto(s.url[:-4]+'?doc='+doc)
         page.locator('.frame img').first.wait_for()
         saved(d['rev'])
+        expect(page.get_by_text('未绑定对话 · 仅排队')).to_be_visible()
         assert page.locator('.logo img').evaluate('e=>e.naturalWidth>0')
         assert page.request.post(s.url+'bridge/claim',data={},headers={'x-pc':'1'}).status==403
         shot('initial')
         button('修形').click()
-        button('由 Codex 设计').click()
         button('收拢下颌').click()
+        expect(button('收拢下颌')).to_have_attribute('aria-pressed','true')
+        assert read()['rev']==d['rev'] and read()['state']['points']==[]
+        poll(lambda:any(c.get('preset')=='jaw' and c['doc']==doc for c in s.contexts()))
         prompt='QA '+uuid.uuid4().hex[:8]
         page.get_by_label('发给 Codex').fill(prompt)
         button('发送').click()
         ev=poll(lambda:next((v for v in s.events(doc) if v['prompt']==prompt),None))
         assert ev['preset']=='jaw' and ev['rev']==d['rev'] and ev['person']==0 and read()['head']==d['head']
-        assert any(c.get('preset')=='jaw' and c['doc']==doc for c in s.contexts())
+        expect(page.locator('.editStatus')).to_contain_text('排队中')
+        expect(page.locator('.strip .picked .editPending')).to_be_visible()
+        expect(button('收拢下颌')).to_have_attribute('aria-pressed','false')
         item=s.next_event(key=ev['id'])
         assert item and not s.next_event(key=item['id'])
         expect(page.locator('.receipt').first).to_contain_text('处理中')
+        expect(page.locator('.editStatus')).to_contain_text('处理中')
         p={'x':d['meta']['w']*.5,'y':d['meta']['h']*.5,'r':500,'dx':0,'dy':0}
         d=s.apply_event(item,{'patch':{'points':[p]}},'QA · OK')
         saved(d['rev'])
         expect(page.locator('.receipt').first).to_contain_text('QA · OK')
+        expect(page.locator('.editStatus')).to_be_hidden()
+        expect(page.locator('.strip .picked .editUnread')).to_be_visible()
         button('调色').click()
         overlay={'id':'pin','label':{'zh':'位置','en':'Pin'},'overlay':True,'nodes':[{'x':p['x'],'y':p['y'],'bx':'points.0.dx','by':'points.0.dy'}],'shapes':[]}
         s.panel(d,[scene('tone'),overlay])
@@ -101,6 +109,25 @@ with sync_playwright() as pw:
             page.wait_for_timeout(350)
             assert page.locator('body').evaluate('e=>e.scrollWidth<=innerWidth')
             shot(str(w))
+        # A bound tab routes preset-only requests to scripts.qaserver's test
+        # consumer. No manual claim and no real Codex conversation are used.
+        bound=Studio(7927,thread='30c11a9f-c298-4504-a10d-e7063654b739')
+        before=bound.get(doc)
+        page.goto(bound.get(doc,True)['codexPanel']['target']['url'])
+        expect(page.get_by_text('已绑定当前对话')).to_be_visible()
+        button('修形').click()
+        button('柔和轮廓').click()
+        expect(button('柔和轮廓')).to_have_attribute('aria-pressed','true')
+        assert read()['rev']==before['rev']
+        button('发送').click()
+        expect(page.locator('.receipt').first).to_contain_text(f"QA · auto receipt V{before['rev']}",timeout=10000)
+        saved(before['rev']+1)
+        after=bound.get(doc)
+        assert after['rev']==before['rev']+1 and after['state']['points']==before['state']['points']
+        assert after['state']['tone']['ev']==.12
+        page.reload()
+        expect(page.get_by_text('已绑定当前对话')).to_be_visible()
+        print('PASS bound conversation, automatic QA claim, one commit and reconnect',flush=True)
         assert not errors,errors
         print('PASS bridge',flush=True)
     except Exception:

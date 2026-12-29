@@ -61,12 +61,14 @@ When editing a photo in the Codex desktop app, the agent opens the WebUI in the 
 ## Try the interactive panel
 
 1. Open **Color → Smart** and drag the dot to adjust warmth and exposure together. Press Esc while dragging to cancel, or release the mouse button to record one edit.
-2. In **Shape**, turn on **Ask Codex**, pick a portrait preset, add any instructions, and click the send arrow. When an agent picks up the request, it can see the photo revision, active tool, selected person’s index, and preset. With **Ask Codex** off, clicking a preset gives you editable control points right away.
+2. In **Shape**, browse example previews for **Face**, **Mouth**, **Skin** and **Body**. Combine adjustments, set the intensity and optionally add instructions. When you see **Linked to this chat**, click the send arrow. Codex picks up the request in the chat that opened the panel. Selections leave the photo untouched until an edit is submitted and applied. [Smart panels](docs/bridge.md#one-edit-one-receipt) can also include the same portrait controls.
 3. Type “Show the left and right contours on one graph and let me drag both curves.” Click the **panel icon** next to the send arrow. A separate agent designs the panel in the background. Panel updates stay out of the photo’s undo history.
 
 To generate a panel, sign in to a compatible version of the Codex CLI. Design requests may use your account quota. The built-in designer receives only your brief, language, tool name, control point count, and field ranges. Keep private information out of the brief and field names, which may go to your model provider.
 
-Editing requests wait in a local queue until an agent claims them. To notify a specific Codex conversation, [link it to the editor](docs/bridge.md#optional-conversation-notification) first. Whether the conversation resumes automatically depends on your local Codex service.
+The right panel links to its own conversation automatically. Sending an edit requires a signed-in Codex CLI and may use your account quota. The receipt shows progress and offers a retry on failure. The editor never falls back to a native portrait preset. Standalone browser tabs default to queue-only mode. [Conversation routing and recovery](docs/bridge.md#conversation-routing)
+
+Edit photos in multiple conversations at once. The top of each panel lists queued and running edits for that chat. A blue dot appears in the top-right corner of a filmstrip thumbnail when an edit is ready. Click the photo to dismiss its dot. Conversations share photo history, so stale edits cannot overwrite a newer version.
 
 ## Tools
 

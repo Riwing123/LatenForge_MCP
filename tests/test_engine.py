@@ -58,6 +58,32 @@ def test_stream(d):
     assert d['ui'][-1]['type']=='PointEditor' and d['state']['tone']['ev']==.75
     with pytest.raises(ValueError):cmd(d,'ui',text='<script />')
     with pytest.raises(ValueError):cmd(d,'ui',text='<Slider bind="bogus" />')
+
+def test_stream_portrait(d):
+    first=cmd(d,'ui',text='<Portrait />')
+    assert first['ui']==[{'type':'Portrait'}]
+    face='<Portrait category="face" label="修脸" />'
+    mixed=cmd(first,'ui',mode='append',text=face+'\n<Slider bind="tone.ev" />')
+    assert mixed['ui'][1]==dict(type='Portrait',category='face',label='修脸')
+    skin='<Portrait category="skin" section="肤质" />'
+    updated=cmd(mixed,'ui',mode='patch',old=face,text=skin,panelRev=mixed['panelRev'])
+    assert updated['ui']==[first['ui'][0],dict(type='Portrait',category='skin',section='肤质'),mixed['ui'][2]]
+    assert updated['panelRev']==d['panelRev']+3
+    assert all(updated[k]==d[k] for k in ('head','rev','state','visual'))
+    with pytest.raises(ValueError):cmd(updated,'ui',mode='patch',old=skin,text='<Portrait section="肤质" />')
+    assert get(d['meta']['id'])['panelRev']==updated['panelRev']
+
+def test_portrait_widget_limits():
+    pages={'face':'脸型 比例 面部 眼睛 鼻子 眉毛','mouth':'嘴型','skin':'肤质 肤色 祛瑕 祛纹 面部丰盈 面部提拉','body':'一键身材 比例 局部'}
+    widgets=[dict(type='Portrait',category=k,section=s) for k,names in pages.items() for s in names.split()]
+    full='\n'.join('<Portrait category="{category}" section="{section}" />'.format(**w) for w in widgets)
+    assert parse_panel(full)==widgets
+    with pytest.raises(ValueError):parse_panel(full+'\n<Portrait />')
+    for attrs in ('category="jaw"','category=""','section="嘴型"','category="skin" section="脸型"',
+                  'category="face" section=""','bind="tone.ev"','min="2"','unit="%"','onClick="run"'):
+        with pytest.raises(ValueError):parse_panel(f'<Portrait {attrs} />')
+    with pytest.raises(ValueError):parse_panel('<Slider category="skin" bind="tone.ev" />')
+
 def test_export(d):
     p=export(d,'tif')['path']; data=tifffile.imread(p)
     assert data.shape==(641,1025,3) and len(np.unique(data))==1025
@@ -285,6 +311,233 @@ from app import bridge,designer
 def intent(d,kind='panel'):
     return dict(id=uuid.uuid4().hex,client='unit-test',kind=kind,doc=d['meta']['id'],rev=d['rev'],tool='tone',prompt='warm')
 
+def test_portrait_selection_round_trip(d):
+    a,b=str(uuid.uuid4()),str(uuid.uuid4())
+    choices=[dict(group='嘴型 · 3D 丰唇',label='花瓣唇',value=40),
+             dict(group='修脸 · 脸型',label='下颌',value=-12,side='left',direction='收窄')]
+    expected=[dict(choices[0],side='both',direction='增强'),choices[1]]
+    data=dict(intent(d,'edit'),portrait=choices,prompt='')
+    key,doc=data['id'],data['doc']
+    bridge.context({k:v for k,v in data.items() if k in bridge.Context.model_fields},a)
+    assert bridge.contexts(a)[0]['portrait']==expected and not bridge.contexts(b)
+    item,created=bridge.enqueue(data,a)
+    assert created and item['portrait']==expected
+    assert bridge.enqueue(dict(data,portrait=expected),a)==(item,False)
+    with pytest.raises(Conflict):bridge.enqueue(dict(data,portrait=choices[:1]),a)
+    with pytest.raises(Conflict):bridge.enqueue(data,b)
+    assert not bridge.claim(key=key,thread=b) and not bridge.recent(doc,b)
+    job=bridge.claim(key=key,thread=a)
+    assert job['portrait']==expected and not job['preset']
+    assert get(doc)['rev']==d['rev'] and get(doc)['state']==d['state']
+    cmd(d,event=dict(job,receipt='ok'),patch={'tone':{'ev':.1}})
+    receipt=bridge.recent(doc,a)[0]
+    assert receipt['status']=='done' and receipt['receipt']=='ok' and receipt['portrait']==expected
+    assert bridge.enqueue(data,a)==(receipt,False) and not bridge.recent(doc,b)
+
+def test_portrait_legacy_retry_and_shared_panel(d):
+    data=dict(intent(d,'edit'),preset='jaw',prompt='')
+    bridge.enqueue(data)
+    # Simulate a persisted ticket from a previous WebUI version.
+    with db(True) as c:c.execute("UPDATE inbox SET data=json_remove(data,'$.portrait') WHERE id=?",(data['id'],))
+    old,created=bridge.enqueue(data)
+    assert not created and old['preset']=='jaw' and old['portrait']==[]
+    choice=dict(group='美肤',label='磨皮',value=40)
+    with pytest.raises(Conflict):bridge.enqueue(dict(data,portrait=[choice]))
+    bridge.finish(data['id'],status='cancelled',cancel_thread='')
+    with pytest.raises(ValueError):bridge.enqueue(dict(intent(d,'edit'),prompt='',portrait=[]))
+    panel,_=bridge.enqueue(dict(intent(d),preset='磨皮',portrait=[choice]))
+    shared=bridge.claim('panel',panel['id'])
+    assert not shared['portrait'] and not shared['preset']
+    bridge.finish(panel['id'],shared['lease'],'cancelled')
+
+def test_portrait_limits():
+    context=dict(client='test',doc='test',rev=1,tool='修形')
+    choice=dict(group='组'*48,label='项'*32,value=100,side='right',direction='增'*32)
+    choices=[dict(choice,value=-100),dict(choice,value=0)]+[choice]*254
+    assert len(bridge.Context(**context,portrait=choices).portrait)==256
+    for invalid in (None,{},choices+[choice]):
+        with pytest.raises(ValueError):bridge.Context(**context,portrait=invalid)
+    for k,invalid in dict(group=['','组'*49],label=[' ','项'*33],direction=['','增'*33],
+                          side=['other'],value=[-101,101,True,1.5,'25'],extra=[1]).items():
+        for v in invalid:
+            with pytest.raises(ValueError):bridge.Context(**context,portrait=[{**choice,k:v}])
+
+@pytest.mark.parametrize('selection',[{},dict(portrait=[dict(group='修脸 · 脸型',label='柔和轮廓',value=25,side='both',direction='增强')])])
+def test_panel_submit_is_scoped_and_commits_once(tmp_path,monkeypatch,selection):
+    from fastapi.testclient import TestClient
+    from app import server,dispatch
+    from threading import Event
+    sent=Event()
+    deliveries=[]
+    def send(key,thread,port):
+        deliveries.append((key,thread,port))
+        sent.set()
+        return 'queued'
+    monkeypatch.setattr(dispatch,'deliver',send)
+    monkeypatch.setattr(server.live,'enabled',True)
+    path=tmp_path/'panel.tif'
+    tifffile.imwrite(path,np.full((64,64,3),127,dtype='uint8'),photometric='rgb')
+    a,b=str(uuid.uuid4()),str(uuid.uuid4())
+    def agent(thread):return {'X-Agent':server.APIKEY,'X-PC-Thread':thread}
+    def panel(out):return {'X-PC-Panel':out['codexPanel']['target']['url'].split('#pc=')[1]}
+    with TestClient(server.app,base_url=server.live.url,headers={'X-PC':'1'}) as client:
+        client.cookies.set('pc'+str(server.PORT),server.COOKIE)
+        def post(route,data,h):return client.post('/api/'+route,json=data,headers=h)
+        def overview(h):return client.get('/api/bridge/overview',headers=h).json()['items']
+        d=post('link',{'path':str(path)},agent(a)).json()
+        doc=d['meta']['id']
+        left=panel(d)
+        right=panel(client.get('/api/doc/'+doc+'?compact=1',headers=agent(b)).json())
+        assert left!=right
+        assert client.get('/api/bridge/connection',headers=left).json()['panelBound']
+        assert not client.get('/api/bridge/connection',headers={'X-PC-Thread':a}).json()['panelBound']
+        assert 'codexPanel' not in client.get('/api/doc/'+doc,headers=left).json()
+        body=dict(intent(d,'edit'),preset='soft',prompt='',tool='修形',**selection)
+        key=body['id']
+        bad={'X-PC-Panel':'expired'}
+        assert post('bridge/submit',body,bad).status_code==409
+        assert post('bridge/submit',body,left).json()['status']=='queued'
+        assert sent.wait(3)
+        assert overview(left)[0]['status']=='queued' and not overview(left)[0]['unread']
+        assert not overview(right) and not overview(bad)
+        context=dict(client=uuid.uuid4().hex,doc=doc,rev=d['rev'],tool='修形',**selection)
+        assert post('bridge/context',context,left).json()['ok']
+        current=client.get('/api/bridge/contexts',headers=agent(a)).json()[0]
+        assert current['client']==context['client'] and current['portrait']==selection.get('portrait',[])
+        assert not client.get('/api/bridge/contexts',headers=agent(b)).json()
+        assert post('bridge/submit',body,left).status_code==200
+        assert post('bridge/submit',dict(body,id=uuid.uuid4().hex),left).status_code==409
+        assert deliveries==[(key,a,server.PORT)]
+        assert post('bridge/submit',body,right).status_code==409
+        assert post('bridge/cancel/'+key,{},right).status_code==409
+        assert post('bridge/finish',dict(id=key,lease='',status='cancelled'),agent(b)).status_code==409
+        assert not client.get('/api/bridge/recent/'+doc,headers=right).json()
+        assert get(doc)['rev']==d['rev']
+        assert post('bridge/claim',{'key':key},left).status_code==403
+        assert post('bridge/claim',{'key':key},agent(b)).json() is None
+        assert post('bridge/claim',{},agent(a)).json() is None
+        job=post('bridge/claim',{'key':key},agent(a)).json()
+        assert job['preset']=='soft' and '_channel' not in job
+        assert job['portrait']==current['portrait']
+        assert overview(left)[0]['status']=='running' and not overview(left)[0]['unread']
+        assert post('bridge/seen/'+key,{},left).status_code==409
+        assert post('bridge/finish',dict(id=key,lease='wrong',status='cancelled'),agent(b)).status_code==409
+        assert post('bridge/claim',{'key':key},agent(a)).json() is None
+        assert bridge.dispatch_status(key,'codex_unavailable')['status']=='running'
+        ticket=dict(id=key,lease=job['lease'],receipt='ok')
+        native=dict(base=d['rev'],op='preset',kind='soft')
+        assert post('change/'+doc,native,left).status_code==400
+        assert post('change/'+doc,dict(native,event=ticket),agent(a)).status_code==400
+        change=dict(base=d['rev'],op='edit',patch={'tone':{'ev':.15}},event=ticket)
+        assert post('change/'+doc,change,agent(a)).json()['rev']==d['rev']+1
+        assert post('change/'+doc,change,agent(a)).status_code==409
+        receipt=client.get('/api/bridge/recent/'+doc,headers=left).json()[0]
+        assert receipt['status']=='done' and receipt['receipt']=='ok'
+        assert receipt['portrait']==job['portrait']
+        assert '_channel' not in receipt and 'lease' not in receipt
+        assert overview(left)==[dict(doc=doc,id=key,rev=d['rev'],status='done',unread=True,updated=receipt['updated'])]
+        assert not overview(right) and not overview({})
+        for other in [right,bad,{}]:
+            assert post('bridge/seen/'+key,{},other).status_code==409
+        assert overview(left)[0]['unread']
+        for _ in range(2):assert post('bridge/seen/'+key,{},left).json()=={'ok':True}
+        assert not overview(left)
+
+def test_parallel_chat_dispatch_and_background_completion(d,monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import server,dispatch
+    from threading import Event
+    other=add(dict(d['meta'],id=uuid.uuid4().hex[:20]))
+    chats={str(uuid.uuid4()):d,str(uuid.uuid4()):get(other)}
+    started={t:Event() for t in chats}
+    release=Event()
+    def deliver(key,thread,port):
+        started[thread].set()
+        release.wait(10)
+        return 'queued'
+    monkeypatch.setattr(dispatch,'deliver',deliver)
+    with TestClient(server.app,base_url=server.live.url,headers={'X-PC':'1'}) as client:
+        client.cookies.set('pc'+str(server.PORT),server.COOKIE)
+        jobs={}
+        try:
+            for thread,photo in chats.items():
+                panel={'X-PC-Panel':server.live.panel_key(thread)}
+                job=intent(photo,'edit')
+                assert client.post('/api/bridge/submit',json=job,headers=panel).status_code==200
+                assert started[thread].wait(3) # The first dispatcher is still busy.
+                jobs[thread]=bridge.claim('edit',job['id'],thread=thread)
+            for thread,photo in chats.items():
+                assert [i['doc'] for i in bridge.overview(thread)['items']]==[photo['meta']['id']]
+                assert bridge.overview(thread)['items'][0]['status']=='running'
+                cmd(photo,event=jobs[thread],patch={'tone':{'ev':.2}})
+                assert bridge.overview(thread)['items'][0]['unread']
+        finally:
+            release.set()
+
+def test_competing_chats_only_one_photo_commit_and_unread(d):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    def start(thread,photo):
+        item,_=bridge.enqueue(intent(photo,'edit'),thread)
+        return bridge.claim('edit',item['id'],thread=thread)
+    a,b=str(uuid.uuid4()),str(uuid.uuid4())
+    jobs={t:start(t,d) for t in [a,b]}
+    ready=Barrier(2)
+    def race(thread):
+        ready.wait(timeout=5)
+        try:cmd(d,event=jobs[thread],patch={'tone':{'ev':.2}})
+        except Conflict:return False
+        return True
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        result=list(pool.map(race,[a,b]))
+    assert sum(result)==1
+    winner,loser=(a,b) if result[0] else (b,a)
+    doc=d['meta']['id']
+    old=jobs[winner]['id']
+    assert get(doc)['rev']==d['rev']+1
+    assert not bridge.overview(loser)['items']
+    assert bridge.dispatch_status(jobs[loser]['id'])['status']=='superseded'
+    assert bridge.overview(winner)['items'][0]['id']==old
+    current=get(doc)
+    new=start(winner,current)
+    cmd(current,event=new,patch={'tone':{'ev':.3}})
+    assert bridge.seen(old,winner) is None
+    assert bridge.overview(winner)['items'][0]['id']==new['id']
+    assert bridge.seen(new['id'],winner)==doc
+    assert not bridge.overview(winner)['items']
+
+def test_only_successful_edit_commits_create_notices(d):
+    thread=str(uuid.uuid4())
+    for status in ['done','cancelled','failed']:
+        item,_=bridge.enqueue(intent(d,'edit'),thread)
+        job=bridge.claim('edit',item['id'],thread=thread)
+        bridge.finish(item['id'],job['lease'],status,'Reply only')
+        assert not bridge.overview(thread)['items']
+    item,_=bridge.enqueue(intent(d,'edit'),thread)
+    job=bridge.claim('edit',item['id'],thread=thread)
+    with pytest.raises(ValueError):cmd(d,event=job,patch={'tone':{'ev':200}})
+    assert bridge.overview(thread)['items'][0]['status']=='running'
+    assert not bridge.overview(thread)['items'][0]['unread']
+    with db(True) as c:c.execute('UPDATE inbox SET expires=0 WHERE id=?',(item['id'],))
+    assert not bridge.overview(thread)['items']
+
+def test_bound_edit_cancellation_stale_and_timeout(d):
+    thread=str(uuid.uuid4())
+    def queued():return bridge.enqueue(intent(d,'edit'),thread)[0]['id']
+    key=queued()
+    bridge.finish(key,status='cancelled',cancel_thread=thread)
+    assert bridge.dispatch_status(key,'codex_unavailable')['status']=='cancelled'
+    assert not bridge.claim('edit',key,thread=thread)
+    key=queued()
+    with db(True) as c:c.execute("UPDATE inbox SET at=0 WHERE id=?",(key,))
+    assert next(r for r in bridge.recent(d['meta']['id'],thread) if r['id']==key)['receipt']=='codex_timeout'
+    assert bridge.dispatch_status(key)['receipt']=='codex_timeout'
+    assert not bridge.claim('edit',key,thread=thread)
+    key=queued()
+    cmd(d,patch={'tone':{'ev':.3}})
+    assert not bridge.claim('edit',key,thread=thread)
+    assert bridge.dispatch_status(key)['status']=='superseded'
+
 def test_isolated_panel_turn(d):
     key=d['meta']['id']
     job,_=bridge.enqueue(intent(d))
@@ -301,6 +554,21 @@ def test_isolated_panel_turn(d):
     assert saved['ui'][0]['bind']=='tone.sat'
     assert 'lease' not in bridge.recent(key)[0]
     with pytest.raises(Conflict):bridge.finish(job['id'],lease['lease'],panel=panel)
+
+def test_portrait_designer(d):
+    assert designer.compile_panel(d,{'portraits':[{}]})==dict(text='<Portrait />',scenes=[])
+    target=dict(category='skin',section='肤质',label='肤质 & "提亮" <Reset />')
+    panel=designer.compile_panel(d,dict(portraits=[target]))
+    job,_=bridge.enqueue(intent(d))
+    lease=bridge.claim('panel',job['id'])
+    assert bridge.finish(job['id'],lease['lease'],panel=panel)['status']=='done'
+    saved=get(d['meta']['id'])
+    assert saved['ui']==[dict(type='Portrait',**target)] and not saved['scenes']
+    assert saved['rev']==d['rev'] and saved['visual']==d['visual']
+    mixed=designer.compile_panel(d,dict(portraits=[dict(category='body')],sliders=['tone.ev'],widgets=['CompareView']))
+    assert [b['type'] for b in parse_panel(mixed['text'])]==['Portrait','Slider','CompareView']
+    for invalid in ([],[{}]*17,[{'section':'眼睛'}],[{'category':'face','section':'肤质'}],[{'bind':'tone.ev'}]):
+        with pytest.raises(ValueError):designer.compile_panel(d,dict(portraits=invalid))
 
 def test_stale_panel(d):
     a,_=bridge.enqueue(intent(d))
@@ -336,7 +604,7 @@ def test_edit_lease(d):
     assert bridge.finish(a['id'],lease['lease'],'renew')['status']=='running'
     with pytest.raises(Conflict):bridge.finish(a['id'],'bad')
     operation=dict(event=lease,patch={'tone':{'ev':1.5}})
-    bridge.finish(a['id'],status='cancelled')
+    bridge.finish(a['id'],status='cancelled',cancel_thread='')
     with pytest.raises(Conflict):cmd(d,**operation)
     assert get(item['doc'])['rev']==d['rev']
     new,_=bridge.enqueue(intent(d,'edit'))

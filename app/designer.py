@@ -2,20 +2,23 @@
 import os,sys,tomllib,json,tempfile,shutil,subprocess
 from typing import Literal
 from pathlib import Path
+from xml.etree import ElementTree as ET
 from pydantic import Field
 from .bridge import axes,Label,Base
 from .media import ROOT
+from .state import MAX_PORTRAIT_BLOCKS,PortraitWidget
 
 class Pad(Base):
     x:str
     y:str
     label:Label
 class Layout(Base):
-    pads:list[Pad]=Field(max_length=3)
+    pads:list[Pad]=Field(default_factory=list,max_length=3)
     scenes:list[dict]=Field(default_factory=list,max_length=4)
     widgets:list[Literal['CompareView','MaskEditor','CropView','Histogram','WarpDifference']]=Field(default_factory=list,max_length=5)
-    sliders:list[str]=Field(max_length=8)
-    overlay:bool
+    portraits:list[PortraitWidget]=Field(default_factory=list,max_length=MAX_PORTRAIT_BLOCKS)
+    sliders:list[str]=Field(default_factory=list,max_length=8)
+    overlay:bool=False
 
 def codex():
     explicit=os.getenv('PHOTOCORE_CODEX')
@@ -64,9 +67,12 @@ def compile_panel(d,data):
         if p.x==p.y or p.x not in fields or p.y not in fields:raise ValueError('Unknown pad axis')
     scenes=[pad_scene(i,p,fields) for i,p in enumerate(layout.pads)]
     scenes.extend(layout.scenes)
-    if not scenes:raise ValueError('No interactive controls')
+    if not scenes and not layout.portraits:raise ValueError('No interactive controls')
     if layout.overlay and d['state']['points']:scenes.append(overlay_scene(d['state']['points']))
-    blocks=['<WarpEditor />'] if d['state'].get('warp') else []
+    blocks=['<WarpEditor />'] if scenes and d['state'].get('warp') else []
+    for widget in layout.portraits:
+        element=ET.Element('Portrait',widget.model_dump(exclude_none=True))
+        blocks.append(ET.tostring(element,encoding='unicode'))
     for k in dict.fromkeys(layout.sliders):
         if k not in fields:raise ValueError('Unknown slider')
         if k.startswith('layers.'):continue
@@ -91,11 +97,3 @@ def generate(desc):
             if os.getenv('PHOTOCORE_DEBUG_CLI')=='1':print(result.stderr[-750:],file=sys.stderr)
             raise RuntimeError('Check local Codex CLI and login')
         return json.loads(result.stdout.strip())
-
-def notify_thread(key,thread):
-    import uuid
-    target=str(uuid.UUID(thread))
-    message=f'Latent Forge request {key}. Claim only this event with pc_next_event(key="{key}"). Use pc_apply_event with the original rev for a single edit and receipt, or pc_finish_event for an answer.'
-    r=subprocess.run([codex(),'queue','--thread',target,'--message',message,'--resume'],
-        capture_output=True,timeout=30,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-    return r.returncode==0

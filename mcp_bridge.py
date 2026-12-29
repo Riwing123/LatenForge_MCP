@@ -7,7 +7,13 @@ from photocore import Studio
 m=MCPServer('PhotoCore',instructions=(
     'For an interactive Latent Forge photo edit in Codex, use pc_link, pc_open or pc_get for the selected photo. '
     'Before previewing or editing, call the host tool open_in_codex with the returned codexPanel object as its arguments '
-    'to show the WebUI in the current thread on the right. Reuse the panel for the task. '
+    'to show the WebUI in the current thread on the right. Keep the #pc= fragment. Reuse this panel for the task. '
+    'If the fragment is missing, pass the current CODEX_THREAD_ID as thread to pc_get and subsequent tools that support it. '
+    'On a Latent Forge edit notification, immediately call pc_next_event with that exact key. Stop if empty. '
+    'Inspect the selected photo and design the requested edit yourself. Do not run a native portrait preset. '
+    'Follow the prompt first, then each portrait adjustment by group, label, direction, absolute value (0-100) '
+    'and side (image left/right or both). Use preset only as a fallback for an empty portrait list. '
+    'Use pc_apply_event to commit the edit and receipt together, or pc_finish_event for failure. '
     'Skip this for metadata queries, quiet runs, or if codexPanel is absent. Never launch an external browser automatically. '
     'If the host tool is unavailable, share the local URL and continue. '
     'Use pc_docs then pc_get for existing documents. Write with base=rev. Use full-document pixel coordinates for strokes, '
@@ -21,26 +27,29 @@ def _opened(document):
     if 'codexPanel' not in document:return meta
     return dict(codexPanel=document['codexPanel'],**meta)
 
+def _client(thread):
+    return Studio(s.port,thread=thread) if thread else s
+
 @m.tool()
 def pc_connect(thread:str)->dict:
-    """Opt in to queue notifications on a specified Codex thread UUID. Empty string disconnects."""
+    """Manually bind standalone browser tabs only. Codex panels bind per conversation. Empty string disconnects standalone tabs."""
     return s.connect(thread)
 
 @m.tool()
-def pc_apply_event(id:str,lease:str,doc:str,rev:int,operation:dict,receipt:str='')->dict:
+def pc_apply_event(id:str,lease:str,doc:str,rev:int,operation:dict,receipt:str='',thread:str='')->dict:
     """Commit one edit and receipt together. Rejects cancelled, expired, superseded and mismatched leases."""
-    d=s.apply_event(dict(id=id,lease=lease,doc=doc,rev=rev),operation,receipt)
+    d=_client(thread).apply_event(dict(id=id,lease=lease,doc=doc,rev=rev),operation,receipt)
     return dict(head=d['head'],rev=d['rev'])
 
 @m.tool()
-def pc_contexts()->list[dict]:
-    """Recent visible workstations including document, tool, person, preset and selection."""
-    return s.contexts()
+def pc_contexts(thread:str='')->list[dict]:
+    """Recent visible clients in this conversation. Pass CODEX_THREAD_ID if MCP lacks it."""
+    return _client(thread).contexts()
 
 @m.tool()
-def pc_next_event(kind:str='edit',key:str='',doc:str='',wait:int=0)->dict:
-    """Lease a UI request. Optionally wait up to 25s. Hand only brief to panel_designer for kind=panel."""
-    return s.next_event(kind,key,doc,wait) or {}
+def pc_next_event(kind:str='edit',key:str='',doc:str='',wait:int=0,thread:str='')->dict:
+    """Claim only the notified key in this thread. Pass CODEX_THREAD_ID if the MCP process lacks it. Hand only brief to panel_designer for kind=panel."""
+    return _client(thread).next_event(kind,key,doc,wait) or {}
 
 @m.tool()
 def pc_finish_event(id:str,lease:str,status:str='done',receipt:str='',panel:dict|None=None)->dict:
@@ -62,33 +71,33 @@ def pc_catalog(query:str='',folder:str='',offset:int=0,limit:int=24)->dict:
     """Search locally indexed photo filenames, optionally by exact folder. No image decoding."""
     return s.catalog(q=query,folder=folder,offset=offset,limit=limit)
 @m.tool()
-def pc_open(source_id:str)->dict:
+def pc_open(source_id:str,thread:str='')->dict:
     """Open or reuse a catalog photo. For interactive edits pass codexPanel to open_in_codex once."""
-    return _opened(s.open_source(source_id))
+    return _opened(_client(thread).open_source(source_id))
 @m.tool()
-def pc_link(path:str)->dict:
+def pc_link(path:str,thread:str='')->dict:
     """Open a local photo without indexing its directory. Reuses edits. Pass codexPanel to open_in_codex once for interactive edits."""
     from pathlib import Path
     if path.startswith(('\\\\','//')) or not Path(path).is_file():raise ValueError('本地图片路径无效')
-    return _opened(s.link(path))
+    return _opened(_client(thread).link(path))
 @m.tool()
-def pc_progress(doc:str,title:str,status:str='running',completed:int|None=None,total:int|None=None)->dict:
+def pc_progress(doc:str,title:str,status:str='running',completed:int|None=None,total:int|None=None,thread:str='')->dict:
     """Optional stage during long external work. Tools already update the UI. Use running/done/failed/cancelled and optional actual counts."""
-    return s.progress(doc,title,status,completed,total)
+    return _client(thread).progress(doc,title,status,completed,total)
 @m.tool()
-def pc_landmarks(doc:str,kind:str='face')->list:
+def pc_landmarks(doc:str,kind:str='face',thread:str='')->list:
     """Normalized face or pose coordinates on the developed base."""
     if kind not in ['face','pose']:raise ValueError('expected face or pose')
-    return s.request('landmarks/'+doc+'?kind='+kind)
+    return _client(thread).request('landmarks/'+doc+'?kind='+kind)
 @m.tool()
-def pc_get(doc:str,compact:bool=False)->dict:
-    """Latest editable state. Use codexPanel with open_in_codex when starting an interactive edit. compact=true omits paths but keeps revision, locks, dimensions and mask counts."""
-    return s.get(doc,compact)
+def pc_get(doc:str,compact:bool=False,thread:str='')->dict:
+    """Use codexPanel with open_in_codex for interactive edits. Pass current CODEX_THREAD_ID as thread if needed. compact=true omits paths but keeps revision, locks, dimensions and mask counts."""
+    return _client(thread).get(doc,compact)
 @m.tool(structured_output=False)
-def pc_view(doc:str,source:str='current',rect:list[int]|None=None,edge:int=1280,head:int|None=None,patch:dict|None=None,preview_edge:int|None=None)->list[ImageContent]:
+def pc_view(doc:str,source:str='current',rect:list[int]|None=None,edge:int=1280,head:int|None=None,patch:dict|None=None,preview_edge:int|None=None,thread:str='')->list[ImageContent]:
     """Source current, original, overlay, diff, warp_diff, mask or base. Trial via patch={"warp":plan} or {"values":{"yourId":0.4}}. rect=[x,y,w,h] returns full-resolution PNG up to 16 MP. For a smaller crop set preview_edge=512 (JPEG or 8-bit mask PNG)."""
     png=source=='mask' or (rect and preview_edge is None)
-    data=s.view(doc,source=source,patch=patch,rect=rect,edge=edge,head=head,preview_edge=preview_edge,format='png' if png else 'jpg')
+    data=_client(thread).view(doc,source=source,patch=patch,rect=rect,edge=edge,head=head,preview_edge=preview_edge,format='png' if png else 'jpg')
     return [ImageContent(type='image',data=base64.b64encode(data).decode(),mimeType='image/png' if png else 'image/jpeg')]
 @m.tool()
 def pc_design(doc:str,base:int,plan:dict,scope:str='free',panel:str|None=None)->dict:
@@ -119,7 +128,11 @@ def pc_edit(doc:str,base:int,operation:dict)->dict:
     return {k:result[k] for k in ('rev','head','paused')}
 @m.tool()
 def pc_panel(doc:str,base:int,text:str,mode:str='append',old:str='')->dict:
-    """Publish a complete component block. Modes append, replace or patch. One per line: ## Heading, <Slider bind="tone.ev" label="曝光" min="-3" max="3" step=".05" />, <PointEditor />, <CropView />, <CompareView />, <MaskEditor />, <WarpEditor />, <WarpDifference />."""
+    """Publish complete blocks using append, replace or patch. Put one per line.
+    ## Heading, <Slider bind="tone.ev" label="曝光" min="-3" max="3" step=".05" />, <PointEditor />, <CropView />, <CompareView />, <MaskEditor />, <WarpEditor />, <WarpDifference />.
+    <Portrait /> shows all portrait controls. Optionally scope to category and section, e.g. <Portrait category="skin" section="肤色" />.
+    face (脸型/比例/面部/眼睛/鼻子/眉毛), mouth (嘴型), skin (肤质/肤色/祛瑕/祛纹/面部丰盈/面部提拉), body (一键身材/比例/局部).
+    These previews compose an edit request for the user's Send button. They never change pixels directly."""
     result=s.edit(doc,base,'ui','智能面板',text=text,mode=mode,old=old)
     return {'rev':result['rev'],'head':result['head'],'panelRev':result['panelRev']}
 @m.tool()

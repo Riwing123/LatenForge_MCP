@@ -1,7 +1,7 @@
 """Data-only UI and intent transport. UI publication never calls the pixel engine."""
 import hashlib,json,secrets,time,uuid,re
 from typing import Literal
-from pydantic import Field
+from pydantic import ConfigDict,Field
 from .state import Base,Conflict,Tone,db,dump,get,parse_panel
 
 class Label(Base):
@@ -135,6 +135,14 @@ def publish_text(d,body,fingerprint):
         save(c,current,text,body.get('scenes',[] if mode=='replace' else d['scenes']),body.get('panelRev',d['panelRev']))
         if body.get('request'):c.execute('INSERT INTO requests VALUES(?,?,?)',(doc,body['request'],fingerprint))
 
+class PortraitAdjustment(Base):
+    model_config=ConfigDict(strict=True,str_strip_whitespace=True)
+    group:str=Field(min_length=1,max_length=48)
+    label:str=Field(min_length=1,max_length=32)
+    value:int=Field(ge=-100,le=100)
+    side:Literal['both','left','right']='both'
+    direction:str=Field('增强',min_length=1,max_length=32)
+
 class Context(Base):
     client:str=Field(pattern='^[a-zA-Z0-9-]{1,64}$')
     doc:str=Field(max_length=64)
@@ -143,6 +151,7 @@ class Context(Base):
     lang:Literal['en','zh']='zh'
     person:int=Field(0,ge=0,le=100)
     preset:str=Field('',max_length=48)
+    portrait:list[PortraitAdjustment]=Field(default_factory=list,max_length=256)
     point:int|None=Field(None,ge=0,le=127)
     region:tuple[float,float,float,float]|None=None
 
@@ -151,60 +160,158 @@ class Intent(Context):
     kind:Literal['edit','panel']
     prompt:str=Field('',max_length=1200)
 
-def context(data):
+def context(data,thread=''):
     ctx=Context.model_validate(data)
     with db(True) as c:
         now=time.time()
         c.execute('DELETE FROM contexts WHERE at<?',(now-120,))
-        c.execute('INSERT OR REPLACE INTO contexts VALUES(?,?,?)',(ctx.client,now,dump(ctx.model_dump())))
+        stored=dict(ctx.model_dump(),_channel=channel(thread))
+        c.execute('INSERT OR REPLACE INTO contexts VALUES(?,?,?)',(ctx.client,now,dump(stored)))
     return {'ok':True}
 
-def contexts():
+def contexts(thread=''):
     with db() as c:
-        return [dict(json.loads(r['data']),at=r['at']) for r in c.execute('SELECT * FROM contexts WHERE at>? ORDER BY at DESC LIMIT 16',(time.time()-90,))]
+        rows=c.execute("""SELECT json_remove(data,'$._channel') AS data,at FROM contexts
+            WHERE at>? AND coalesce(json_extract(data,'$._channel'),'')=?
+            ORDER BY at DESC LIMIT 16""",(time.time()-90,channel(thread)))
+        return [dict(json.loads(r['data']),at=r['at']) for r in rows]
 
 def public(r):
-    return dict(json.loads(r['data']),status=r['status'],at=r['at'],updated=r['updated'],receipt=r['receipt'])
+    data=json.loads(r['data'])
+    data.pop('_channel',None)
+    data.setdefault('portrait',[])  # Tickets stored before structured portrait controls.
+    return dict(data,status=r['status'],at=r['at'],updated=r['updated'],receipt=r['receipt'])
 
-def recent(doc):
+def channel(thread):
+    return hashlib.sha256(thread.encode()).hexdigest() if thread else ''
+
+CLAIM_TIMEOUT=300
+
+def overview(thread=''):
+    """Compact per-chat activity for the whole filmstrip, independent of the open photo."""
+    now=time.time()
+    scope=channel(thread)
     with db() as c:
-        return [public(r) for r in c.execute('SELECT * FROM inbox WHERE doc=? ORDER BY at DESC LIMIT 24',(doc,))]
+        # Use the pending index and unread table, never scan historical receipts.
+        rows=c.execute("""SELECT i.id,i.doc,i.status,i.updated,json_extract(i.data,'$.rev') AS rev
+            FROM inbox i JOIN docs d ON d.id=i.doc
+            WHERE i.kind='edit' AND i.status IN ('queued','running')
+              AND coalesce(json_extract(i.data,'$._channel'),'')=?
+              AND d.paused=0 AND d.rev=json_extract(i.data,'$.rev')
+              AND (?='' OR (CASE i.status WHEN 'queued' THEN i.at+? ELSE i.expires END)>=?)
+            UNION ALL
+            SELECT i.id,i.doc,i.status,i.updated,json_extract(i.data,'$.rev') AS rev
+            FROM edit_unread u JOIN inbox i ON i.id=u.ticket
+            WHERE u.channel=? AND i.status='done'
+            ORDER BY updated DESC""",(scope,scope,CLAIM_TIMEOUT,now,scope))
+        items={}
+        for r in rows:
+            items.setdefault(r['doc'],dict(r,unread=r['status']=='done'))
+        return {'items':list(items.values())}
 
-def enqueue(data):
+def seen(key,thread=''):
+    """A late acknowledgement from another tab must never hide a newer result."""
+    scope=channel(thread)
+    with db(True) as c:
+        item=c.execute("""SELECT doc FROM inbox WHERE id=? AND kind='edit' AND status='done'
+            AND coalesce(json_extract(data,'$._channel'),'')=?""",(key,scope)).fetchone()
+        if not item:raise Conflict('No completed edit in this conversation')
+        changed=c.execute('DELETE FROM edit_unread WHERE channel=? AND doc=? AND ticket=?',
+                          (scope,item['doc'],key))
+        if changed.rowcount:return item['doc']
+
+def recent(doc,thread=''):
+    now=time.time()
+    with db() as c:
+        rows=c.execute("""SELECT i.*,d.rev AS current_rev,d.paused AS paused FROM inbox i JOIN docs d ON d.id=i.doc
+            WHERE i.doc=? AND (i.kind='panel' OR coalesce(json_extract(i.data,'$._channel'),'')=?)
+            ORDER BY i.at DESC LIMIT 24""",(doc,channel(thread)))
+        items=[]
+        for r in rows:
+            item=public(r)
+            if item['kind']=='edit' and item['status'] in ('queued','running'):
+                if item['rev']!=r['current_rev'] or r['paused']:
+                    item.update(status='superseded',receipt='photo_changed')
+                elif thread and (r['at']+CLAIM_TIMEOUT if r['status']=='queued' else r['expires'])<now:
+                    item.update(status='failed',receipt='codex_timeout')
+            items.append(item)
+        return items
+
+def enqueue(data,thread=''):
     event=Intent.model_validate(data)
-    if event.kind=='edit' and not event.prompt.strip() and not event.preset:raise ValueError('Empty request')
+    if event.kind=='edit' and not (event.prompt.strip() or event.preset or event.portrait):raise ValueError('Empty request')
+    if event.kind=='panel' and event.portrait:
+        # Panel design tickets are visible to all chats on this document.
+        event.preset=''
+        event.portrait=[]
+    payload=event.model_dump(mode='json')
     now=time.time()
     with db(True) as c:
         old=c.execute('SELECT * FROM inbox WHERE id=?',(event.id,)).fetchone()
         if old:
-            if any(public(old).get(k)!=v for k,v in event.model_dump(mode='json').items()):raise Conflict('Duplicate request ID')
-            return public(old),False
+            previous=public(old)
+            if json.loads(old['data']).get('_channel','')!=channel(thread) or any(previous.get(k)!=v for k,v in payload.items()):raise Conflict('Duplicate request ID')
+            return previous,False
         d=get(event.doc)
         if event.rev!=d['rev'] or d['paused']:raise Conflict('版本已更新或已接管')
         if event.kind=='panel':
             c.execute("UPDATE inbox SET status='superseded',updated=? WHERE doc=? AND kind='panel' AND status IN ('queued','running')",(now,event.doc))
-        item=dict(event.model_dump(mode='json'),head=d['head'],schema=d['schema'],panelRev=d['panelRev'])
-        c.execute("INSERT INTO inbox VALUES (?,?,?,?,?,'queued',?,'','',0)",(event.id,event.doc,event.kind,now,now,dump(item)))
+        elif thread:
+            # Two tabs can press Send with different IDs before either sees
+            # the other's receipt. Serialize this check with the insert.
+            expire_edits(c,now)
+            if c.execute("""SELECT 1 FROM inbox WHERE kind='edit' AND doc=? AND status IN ('queued','running')
+                AND json_extract(data,'$._channel')=? LIMIT 1""",(event.doc,channel(thread))).fetchone():
+                raise Conflict('这张照片已有修图请求，请等待完成或先取消')
+        item=dict(payload,head=d['head'],schema=d['schema'],panelRev=d['panelRev'])
+        if event.kind=='edit':
+            c.execute('DELETE FROM edit_unread WHERE channel=? AND doc=?',(channel(thread),event.doc))
+        stored=dict(item,_channel=channel(thread)) if thread else item
+        c.execute("INSERT INTO inbox VALUES (?,?,?,?,?,'queued',?,'','',0)",(event.id,event.doc,event.kind,now,now,dump(stored)))
         return dict(item,status='queued',at=now,updated=now,receipt=''),True
 
-def claim(kind='edit',key='',doc=''):
+def expire_edits(c,now):
+    # Do not execute an old request after undo, a manual edit, or a lost worker.
+    c.execute("""UPDATE inbox SET status='superseded',receipt='photo_changed',updated=?,lease='',expires=0
+        WHERE kind='edit' AND status IN ('queued','running') AND EXISTS
+        (SELECT 1 FROM docs d WHERE d.id=inbox.doc AND (d.paused OR d.rev!=json_extract(inbox.data,'$.rev')))""",(now,))
+    c.execute("""UPDATE inbox SET status='failed',receipt='codex_timeout',updated=?,lease='',expires=0
+        WHERE kind='edit' AND json_extract(data,'$._channel') IS NOT NULL AND
+        ((status='queued' AND at<?) OR (status='running' AND expires<?))""",(now,now-CLAIM_TIMEOUT,now))
+
+def dispatch_status(key,failure=''):
+    """Only delivery of this exact request can fail here. A late callback cannot undo a claim."""
+    with db(True) as c:
+        expire_edits(c,time.time())
+        if failure:
+            c.execute("""UPDATE inbox SET status='failed',receipt=?,updated=?
+                WHERE id=? AND status='queued' AND kind='edit'""",(failure,time.time(),key))
+        return public(c.execute('SELECT * FROM inbox WHERE id=?',(key,)).fetchone())
+
+def claim(kind='edit',key='',doc='',thread=''):
     if kind not in ('edit','panel'):raise ValueError('Invalid request kind')
     now=time.time()
     with db(True) as c:
+        if kind=='edit':expire_edits(c,now)
         r=c.execute("""SELECT * FROM inbox WHERE kind=? AND (?='' OR id=?) AND (?='' OR doc=?)
-          AND (status='queued' OR (status='running' AND expires<?)) ORDER BY at LIMIT 1""",(kind,key,key,doc,doc,now)).fetchone()
+          AND (json_extract(data,'$._channel') IS NULL OR (?!='' AND json_extract(data,'$._channel')=?))
+          AND (status='queued' OR (status='running' AND expires<?)) ORDER BY at LIMIT 1""",
+          (kind,key,key,doc,doc,key,channel(thread),now)).fetchone()
         if not r:return None
         token=secrets.token_urlsafe(24)
         c.execute("UPDATE inbox SET status='running',lease=?,expires=?,updated=? WHERE id=?",(token,now+600,now,r['id']))
         return dict(public(r),lease=token,status='running',updated=now)
 
-def finish(key,token='',status='done',receipt='',panel=None):
+def finish(key,token='',status='done',receipt='',panel=None,*,cancel_thread=None):
     if status not in ('cancelled','failed','done','renew'):raise ValueError('Invalid status')
     now=time.time()
     with db(True) as c:
         r=c.execute('SELECT * FROM inbox WHERE id=?',(key,)).fetchone()
         if not r or r['status'] not in ('queued','running'):raise Conflict('Request closed')
-        if status!='cancelled' and (not token or not secrets.compare_digest(r['lease'],token) or r['expires']<now):
+        if status=='cancelled' and cancel_thread is not None:
+            if r['kind']=='edit' and json.loads(r['data']).get('_channel','')!=channel(cancel_thread):
+                raise Conflict('Request belongs to another panel')
+        elif not token or not secrets.compare_digest(r['lease'],token) or r['expires']<now:
             raise Conflict('Invalid or expired lease')
         if status=='renew':
             c.execute('UPDATE inbox SET expires=?,updated=? WHERE id=?',(now+600,now,key))

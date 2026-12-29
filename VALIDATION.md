@@ -22,7 +22,12 @@ From another PowerShell session, with Chrome and Playwright installed in the sys
 .\scripts\verify.ps1
 ```
 
-This runs the engine, stdio MCP smoke test, browser edits, editable design, bridge and offline masked exchange. For an additional live Codex design turn, run `py.exe -3.12 -m scripts.bridge_e2e --live`. It requires a signed-in compatible CLI and uses model quota. The live test submits a short design brief and field metadata.
+This runs the engine, stdio MCP smoke test, browser edits, editable design, bridge, portrait selections, concurrent chat, live preview and offline masked exchange tests. The QA server uses a test consumer for edit requests.
+
+- `py.exe -3.12 -u -m scripts.portrait_e2e` checks illustrated presets, skin samples, left and right adjustments, streamed Portrait blocks and combined requests without changing the photo revision.
+- `py.exe -3.12 -u -m scripts.concurrent_e2e` checks two simulated conversations in one browser, tab rebinding, switching photos during edits, narrow screens, unread dots, acknowledgements and failed requests.
+
+For an additional live Codex design turn, run `py.exe -3.12 -m scripts.bridge_e2e --live`. It requires a signed-in compatible CLI and uses model quota. The live test submits a short design brief and field metadata.
 
 ## Mask performance
 
@@ -46,7 +51,7 @@ Each edited frame reused 22 of 24 tiles. The cache holds up to 96 MiB of 16-bit 
 
 ## Local P0 checks
 
-- 55 tests passed, including lease expiry, cancellation, failed operation rollback, stale UI rejection, malformed scenes, mask protection, tile invalidation, live updates and pixel comparisons.
+- 78 tests passed, including portrait requests, streamed widget validation, lease expiry, cancellation, failed operation rollback, stale UI rejection, malformed scenes, mask protection, tile invalidation, live updates and pixel comparisons.
 - All 23 MCP tools were discovered. The smoke test retrieved a compact document summary and both native and reduced crops without committing a photo revision.
 - Chrome exercised HQ-SAM, brush refinement, ViTMatte, layers, portrait presets, undo, redo, custom controls, GPU status, LUTs and export.
 - A browser preset request was claimed once through the SDK. An edit and receipt appeared in the UI. A new panel arriving during a drag did not interrupt the gesture.

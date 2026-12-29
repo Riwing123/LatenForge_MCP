@@ -4,10 +4,13 @@ import {createRoot} from 'react-dom/client'
 import './studio.css'
 import {InteractiveCanvas,Scene} from './InteractiveCanvas'
 import {Bridge,readField,updateFields,scenesFor} from './Bridge'
+import {PortraitPicker} from './PortraitPicker'
+import {Category,Choice} from './portrait'
 import {LiveStatus,useActivity} from './Activity'
+import {EditMark,EditStatus,useEditQueue} from './EditQueue'
 import {lang,tr,setLanguage} from './i18n'
 import {Aperture,SlidersHorizontal,Brush,ScanFace,Layers3,History,Camera,Undo2,Redo2,Download,ImagePlus,Pause,Play,ChevronLeft,ChevronRight,Sparkles,RefreshCcw,Lock,Unlock,Plus,Minus,Hand,X as XIcon,Eye,EyeOff,Trash2,Check,ChevronDown,ChevronUp,ArrowUp,ArrowDown,Sun,Focus,PenLine,Blend,RotateCcw,Clapperboard,Scan,MousePointer2,Image as Picture,SwitchCamera,Clock3,ArrowRight,Expand,Move,Settings2,Palette,Grid2X2,BrainCircuit} from 'lucide-react'
-import {Act,api,Doc,Meta,Point,Tool,tools,toneLabels,neutral,presets,hasMask} from './api'
+import {Act,api,Doc,Meta,Point,Tool,tools,toneLabels,neutral,presets,hasMask,panelKey} from './api'
 import {Library} from './Library'
 import {Canvas,Prompts} from './Canvas'
 const icons=[SlidersHorizontal,Brush,ScanFace,Layers3,Aperture,History]
@@ -42,7 +45,7 @@ function Presets({doc,apply}:{doc:Doc,apply:(p:object,n:string)=>void}){
 }
 function App(){
  const [,redraw]=useState(0)
- const [preset,pickPreset]=useState(''),[delegate,delegateTo]=useState(false)
+ const [portrait,setPortrait]=useState<Choice[]>([])
  const deferred=useRef<Doc|null>(null),[pins,togglePins]=useState(true)
  const cube=useRef<HTMLInputElement>(null)
  const [library,showLibrary]=useState(false)
@@ -53,11 +56,27 @@ function App(){
  const [diff,Y]=useState(false),[compare,C]=useState(false),[zoom,B]=useState(0),[hist,H]=useState<number[]>([])
  const [history,L]=useState<any[]>([]),[exp,X]=useState(false),[job,W]=useState(''),[color,K]=useState('#d4e1eb')
  const [preview,V]=useState<any>({}),pr=useRef<any>({}),timer=useRef<any>(0),[note,T]=useState(''),[download,Z]=useState<any>(null)
- const [category,categoryTo]=useState('脸型')
- const [dtEV,DE]=useState(0),[people,PE]=useState(1),[person,PI]=useState(0)
+ const [category,categoryTo]=useState<Category>('face')
+ const [dtEV,DE]=useState(0)
+ const [subject,setSubject]=useState({body:false,index:0,count:1})
+ function resetPortrait(){
+   setPortrait([]);categoryTo('face');setSubject({body:false,index:0,count:1})
+ }
+ useEffect(()=>{
+   window.addEventListener('pc-panel',resetPortrait)
+   return()=>window.removeEventListener('pc-panel',resetPortrait)
+ },[])
  const active=useRef<Doc|null>(null),file=useRef<HTMLInputElement>(null),patch=useRef<HTMLInputElement>(null),writing=useRef(false)
- const blocked=!!(doc?.paused||job||library||exp||prompts.length||Object.keys(preview).length)
- const live=useActivity(doc?.meta.id||'',blocked)
+ const blocked=!!(doc?.paused||job||library||exp||prompts.length||portrait.length||Object.keys(preview).length)
+ const queue=useEditQueue()
+ const live=useActivity(doc?.meta.id||'',blocked,queue.editing)
+ const strip=useRef<HTMLDivElement>(null)
+ useEffect(()=>{
+   // Don't snap the strip back while browsing as another photo finishes.
+   const host=strip.current,el=host?.querySelector<HTMLButtonElement>('.picked')
+   if(host&&el&&(el.offsetLeft<host.scrollLeft||el.offsetLeft+el.offsetWidth>host.scrollLeft+host.offsetWidth))
+     host.scrollLeft=el.offsetLeft-host.offsetWidth/2+el.offsetWidth/2
+ },[doc?.meta.id,docs.length])
  const trial=live.follow&&!blocked&&!compare&&!diff&&!warpDiff&&!overlay&&mode==='pan'?live.activity?.operation?.preview:undefined
  const frame=trial&&trial.head===doc?.head&&trial.rev===doc.rev?trial:undefined
  const clear=()=>{pr.current={};V({});clearTimeout(timer.current)}
@@ -68,7 +87,7 @@ function App(){
     deferred.current=d;return
   }
   if(old?.meta.id!==d.meta.id){
-   deferred.current=null;pickPreset('');togglePins(true);showVectors(false);showWarpDiff(false);focusRegion(null);C(false);Y(false);G([]);I(0);O(false);J(0);B(0);H([]);PI(0);PE(1);Z(null);DE(0);T('')
+   deferred.current=null;resetPortrait();togglePins(true);showVectors(false);showWarpDiff(false);focusRegion(null);C(false);Y(false);G([]);I(0);O(false);J(0);B(0);H([]);Z(null);DE(0);T('')
    localStorage.setItem('photocore.doc',d.meta.id)
    const url=new URL(location.href)
    if(url.searchParams.get('doc')!==d.meta.id){
@@ -96,16 +115,20 @@ function App(){
   requested.current=id;guard.current=canSwitch
   try{
    const d=await api('doc/'+id)
-   if(n===sequence.current&&(!canSwitch||canSwitch()))setDoc(d)
+   if(n===sequence.current&&(!canSwitch||canSwitch())){setDoc(d);return d as Doc}
   }catch(e:any){if(n===sequence.current)E(e.message)}
   finally{if(n===sequence.current){requested.current='';guard.current=undefined}}
+ }
+ async function choosePhoto(id:string){
+   const d=await open(id)
+   if(d)queue.seen(id,d.rev).catch(e=>E(e.message))
  }
  useEffect(()=>{
    list().catch(e=>E(e.message))
    let alive=true,retry:any,ws:WebSocket
    function connect(){
     ws=new WebSocket('ws://'+location.host+'/events')
-    ws.onopen=()=>{N(true);live.connect(ws);const d=active.current;if(d)open(d.meta.id);window.dispatchEvent(new Event("pc-inbox"))}
+    ws.onopen=()=>{N(true);live.connect(ws);queue.refresh();const d=active.current;if(d)open(d.meta.id);window.dispatchEvent(new Event("pc-inbox"))}
     ws.onclose=()=>{N(false);live.connect(null);if(alive)retry=setTimeout(async()=>{
       try{await fetch('/',{cache:'no-store'})}catch{}
       if(alive){connect();list().catch(()=>{})}
@@ -114,6 +137,7 @@ function App(){
       const m=JSON.parse(e.data)
       if(m.event==='activity'){live.receive(m,open);return}
       if(m.event==='library')list().catch(e=>E(e.message))
+      if(m.event==='inbox'||m.event==='doc')queue.refresh()
       if((requested.current||active.current?.meta.id)!==m.doc)return
       if(requested.current&&active.current?.meta.id!==m.doc){
         if(m.event==='doc'||m.event==='panel')open(m.doc,guard.current)
@@ -175,7 +199,7 @@ function App(){
    try{const result=await api('export/'+doc.meta.id,{format,head:doc.head});if(active.current?.meta.id===doc.meta.id)Z(result)}catch(e:any){E(e.message)}finally{W('')}
  }
  const index=docs.findIndex(i=>i.id===doc?.meta.id)
- function cycle(dir:number){if(!job&&docs.length)open(docs[(index+dir+docs.length)%docs.length].id)}
+ function cycle(dir:number){if(!job&&docs.length)choosePhoto(docs[(index+dir+docs.length)%docs.length].id)}
  useEffect(()=>{
     const key=(e:KeyboardEvent)=>{
       if(library)return
@@ -204,7 +228,7 @@ function App(){
   <input ref={file} type="file" multiple hidden accept=".arw,.cr2,.dng,.cr3,.nef,.jpg,.jpeg,.tiff,.tif,.webp,.png,.raf,.orf" onChange={e=>upload(e.target.files)}/>
   <input ref={patch} hidden type="file" accept="image/jpeg,image/png,image/tiff" onChange={e=>upload(e.target.files,true)}/>
  </header>
- const notices=<>{library&&<Library choose={d=>{showLibrary(false);setDoc(d);list()}} close={()=>showLibrary(false)} upload={()=>file.current?.click()}/>}{exp&&<><div className="backdrop" onClick={()=>X(false)}/><div className="menu">
+ const notices=<>{library&&<Library choose={d=>{showLibrary(false);setDoc(d);queue.seen(d.meta.id,d.rev).catch(e=>E(e.message));list()}} close={()=>showLibrary(false)} upload={()=>file.current?.click()}/>}{exp&&<><div className="backdrop" onClick={()=>X(false)}/><div className="menu">
    <h3>{tr("导出当前版本")}</h3>{[['jpg','JPEG','分享用 · sRGB'],['png','PNG','RGB 16 位'],['tif','TIFF','16 位 · 嵌入 ICC'],['cutout','透明抠图','PNG · 当前选区'],['alpha','蒙版','灰度 PNG 16 位']].map(([k,n,t])=><button key={k} onClick={()=>output(k)}>{tr(n)}<small>{tr(t)}</small></button>)}
   </div></>}
   {(err||note||download)&&<div className="toast" role="status">{tr(err||note)||(download&&<a href={'/api/files/'+encodeURIComponent(download.name)} download title={download.path}>{tr("已保存 ")}{download.name}{tr(" · 下载副本")}</a>)}<button title={tr("关闭提示")} onClick={()=>{E('');T('');Z(null)}}><XIcon/></button></div>}</>
@@ -255,9 +279,30 @@ function App(){
      if(writing.current||active.current?.visual!==doc.visual)return
      clearTimeout(timer.current);pr.current=updateFields(doc,pr.current,patch);V(pr.current)
    }} finish={()=>flush(scene.label[lang])} cancel={cancelScene}/>
+ const smartPortrait=tool==='调色'&&tab==='智能'?doc.ui.find(b=>b.type==='Portrait'):undefined
+ const portraitProps={current:category,choices:portrait,update:(c:Category,next:Choice[])=>{
+    categoryTo(c);setPortrait(next)
+ }}
+ const body=(portrait.length?category:smartPortrait?.category||category)==='body'
+ const person=subject.body===body?subject.index:0
+ const findPerson=<>
+   <button className="block" onClick={async()=>{try{
+     const f=await api('landmarks/'+meta.id+'?kind='+(body?'pose':'face'))
+     if(active.current?.meta.id!==meta.id)return
+     setSubject({body,index:0,count:f.length});T(tr('识别到')+' '+f.length+tr(body?' 个人体':' 张面孔'))
+   }catch(e:any){E(e.message)}}}><ScanFace/>{tr(body?'识别身体':'识别人脸')}</button>
+   {subject.body===body&&subject.count>1&&<select value={person} onChange={e=>setSubject({...subject,index:Number(e.target.value)})}>{Array.from({length:subject.count},(_,i)=><option key={i} value={i}>{tr("人物 ")}{i+1}</option>)}</select>}
+ </>
+ const portraitBlocks=new Map<string,number>()
  const controls=doc.ui.map((b,i)=>{
    let node
    switch(b.type){
+    case 'Portrait':{
+      const kind=[b.category,b.section].join('/')
+      const index=portraitBlocks.get(kind)||0
+      portraitBlocks.set(kind,index+1)
+      return <PortraitPicker key={meta.id+kind+index} block={b} {...portraitProps}/>
+    }
     case 'WarpEditor':node=editor;break
     case 'WarpDifference':node=plan?<button className="block" onClick={warpDifference}><Blend/>{tr(warpDiff?'关闭差异':b.label||'方案差异')}</button>:null;break
     case 'heading':node=<h3>{tr(b.label)}</h3>;break
@@ -282,7 +327,7 @@ function App(){
     {tab==='智能'?<>
      {scenes.filter(v=>!v.overlay).map(v=>interactive(v))}
      {scenes.some(v=>v.overlay)&&<button className="block" onClick={()=>togglePins(!pins)}>{pins?<Eye/>:<EyeOff/>}{tr('画布锚点')}</button>}
-     {controls}</>:<>{Object.keys(neutral).map(k=><React.Fragment key={k}>{['ev','localEV'].includes(k)?param('tone.'+k,undefined,-3,3,.05,'EV'):param('tone.'+k,undefined,['fade','vignette'].includes(k)?0:-100)}</React.Fragment>)}</>}
+     {controls}{smartPortrait&&findPerson}</>:<>{Object.keys(neutral).map(k=><React.Fragment key={k}>{['ev','localEV'].includes(k)?param('tone.'+k,undefined,-3,3,.05,'EV'):param('tone.'+k,undefined,['fade','vignette'].includes(k)?0:-100)}</React.Fragment>)}</>}
     </>}
  </>}
  {tool==='蒙版'&&<>
@@ -303,16 +348,11 @@ function App(){
    <button className="block" disabled={!hasMask(mask)&&!s.protection} onClick={()=>act(s.protection?'unlock':'protect','保护区域')}>{s.protection?<Unlock/>:<Lock/>}{tr(s.protection?'解除保护':'锁定选区内的像素')}</button>
  </>}
  {tool==='修形'&&<>
+  <PortraitPicker {...portraitProps}/>
+  {findPerson}
   <h2>{tr("局部修形")}</h2>
   {editor}
   <div className="options"><button className={mode==='warp'?'selected':''} onClick={()=>M('warp')}><Move/>{tr("拖动形变")}</button><button className={mode==='pan'?'selected':''} onClick={()=>M('pan')}><Hand/>{tr("平移")}</button></div>
-  <div className="line"><h3>{tr("人像预设")}</h3><button className={delegate?'selected':''} aria-pressed={delegate} onClick={()=>delegateTo(!delegate)}><Sparkles/>{tr('由 Codex 设计')}</button></div>
-  <div className="tabs">{['脸型','嘴型','体型'].map(c=><button key={c} className={category===c?'selected':''} onClick={()=>{if((c==='体型')!==(category==='体型')){PE(1);PI(0)}pickPreset('');categoryTo(c)}}>{tr(c)}</button>)}</div>
-  <div className="options grid2">{(category==='体型'?[['shoulders','舒展肩线'],['waist','收拢腰线']]:category==='嘴型'?[['smile','上扬嘴角'],['lips','饱满唇形'],['mouth','收窄唇宽']]:[['jaw','收拢下颌'],['chin','调整下巴'],['cheeks','收窄面颊'],['soft','柔和轮廓']]).map(([k,n])=>
-  <button key={k} className={preset===k?'selected':''} onClick={async()=>{pickPreset(k);if(delegate)return;I(pts.length);M('warp');await act('preset',n,{kind:k,person});J(focus+1)}}>{tr(n)}</button>)}
-  </div>
-  <button className="block" onClick={async()=>{try{const body=category==='体型';const f=await api('landmarks/'+meta.id+'?kind='+(body?'pose':'face'));PE(f.length);PI(0);T(tr('识别到')+' '+f.length+tr(body?' 个人体':' 张面孔'))}catch(e:any){E(e.message)}}}><ScanFace/>{tr(category==='体型'?'识别身体':'识别人脸')}</button>
-  {people>1&&<select value={person} onChange={e=>PI(Number(e.target.value))}>{Array.from({length:people},(_,i)=><option key={i} value={i}>{tr("人物 ")}{i+1}</option>)}</select>}
   <h3>{tr("控制点 · ")}{pts.length}</h3>
   {pts.map((p,i)=><button className={'block '+(selected===i?'selected':'')} key={i} onClick={()=>{I(i);J(focus+1)}}><Focus/>{tr(p.name)} {i+1}</button>)}
   {point&&<><Sl label={tr("影响半径")} min={Math.max(1,Math.ceil(Math.abs(point.dx)),Math.ceil(Math.abs(point.dy)))} max={Math.max(1600,Math.ceil(point.r))} value={Math.round(point.r)} unit="px" change={r=>draft('points',pts.map((p,i)=>selected===i?{...p,r}:p),'修改半径')} finish={()=>flush('修改半径')}/>
@@ -358,21 +398,27 @@ function App(){
  </>}
  </>
  return <main onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(!job)upload(e.dataTransfer.files)}}>
- {head}
+ <div className="studioTop">{head}
+   <EditStatus docs={docs} items={queue.items} current={meta.id} choose={choosePhoto} disabled={!!job}/>
+ </div>
  <div className="work">
    <nav>{tools.map((name,i)=>{const Icon=icons[i];return <button className={tool===name?'on':''} key={i} onClick={()=>go(name)}><Icon/>{tr(name)}</button>})}</nav>
    <section className="viewer">
     <Canvas frame={frame} renderScenes={scale=>tool==='调色'&&tab==='智能'&&pins&&scenes.filter(v=>v.overlay).map(v=>interactive(v,scale))} vectors={vectors} warpDiff={!!plan&&warpDiff} region={region} key={meta.id} doc={doc} act={act} tool={tool} mode={mode} overlay={overlay} size={size} showDiff={diff} selected={selected} select={I} prompts={prompts} setPrompts={G} focus={focus} compare={compare} setCompare={C} buttons={zoom} report={E} hist={H} busy={!!job} patch={preview}/>
     <LiveStatus activity={live.activity} trial={!!frame}/>
    </section>
-   <aside><Bridge follow={live.follow} toggleFollow={live.toggle} doc={doc} key={meta.id} tool={tool} person={person} point={selected} preset={tool==='修形'?preset:''} region={region} report={E} show={()=>{go('调色');A('智能')}}/>
+   <aside><Bridge follow={live.follow} toggleFollow={live.toggle} doc={doc} key={meta.id+panelKey} tool={tool} person={person} point={selected}
+     portrait={tool==='修形'||smartPortrait?portrait:[]}
+     clearPreset={c=>setPortrait(old=>old===portrait?(c?old.filter(item=>item!==c):[]):old)}
+     region={region} report={E} show={()=>{go('调色');A('智能')}}/>
     <fieldset key={tool} disabled={!!job}>{panel}</fieldset></aside>
  </div>
  <footer>
   <button className="count" title={tr("打开本地图库")} onClick={()=>showLibrary(true)} disabled={!!job}><Grid2X2/><span>{tr("图库")}<small>{index+1} / {docs.length}</small></span></button>
   <button onClick={()=>cycle(-1)} disabled={!!job} title={tr("上一张")}><ChevronLeft/></button>
-  <div className="strip">{docs.map(row=><button key={row.id} className={row.id===meta.id?'picked':''} disabled={!!job} title={row.name} onClick={()=>open(row.id)} ref={el=>{if(row.id===meta.id&&el){const host=el.parentElement!;if(el.offsetLeft<host.scrollLeft||el.offsetLeft+el.offsetWidth>host.scrollLeft+host.offsetWidth)host.scrollLeft=el.offsetLeft-host.offsetWidth/2+el.offsetWidth/2}}}>
-    <img loading="lazy" src={'/api/thumb/'+row.id} alt={row.name}/>{row.raw&&<span>RAW</span>}</button>)}</div>
+  <div className="strip" ref={strip}>{docs.map(row=><button key={row.id} className={row.id===meta.id?'picked':''} disabled={!!job} title={row.name} onClick={()=>choosePhoto(row.id)}>
+    <img loading="lazy" src={'/api/thumb/'+row.id} alt={row.name}/>{row.raw&&<span>RAW</span>}
+    <EditMark ticket={queue.items.get(row.id)}/></button>)}</div>
   <button onClick={()=>cycle(1)} disabled={!!job} title={tr("下一张")}><ChevronRight/></button>
   <div className="summary"><span>{meta.name}</span><small>{lang==='zh'?countLayers+' 图层 · '+countPins+' 控制点':countLayers+' layer'+(countLayers===1?'':'s')+' · '+countPins+' pin'+(countPins===1?'':'s')}{tr(s.protection?' · 已锁定':'')}</small></div>
  </footer>
