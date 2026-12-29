@@ -56,6 +56,8 @@ On the first run, the setup script downloads dependencies, darktable, and model 
 
 Open the [local editor](http://127.0.0.1:7926/) and import a photo. Use **EN / 中** in the top bar to switch languages. Once your exports finish, run `.\Stop-PhotoCore.ps1` to stop the service.
 
+You can also give a photo directly to Codex. When Codex uses Latent Forge to work on it, the editor opens automatically and shows current operations and temporary previews. Toggle **Follow Codex** beside the prompt to stay on the current photo. [Live editing and quiet mode](docs/bridge.md#live-editing)
+
 ## Try the interactive panel
 
 1. Open **Color → Smart** and drag the dot to adjust warmth and exposure together. Press Esc while dragging to cancel, or release the mouse button to record one edit.

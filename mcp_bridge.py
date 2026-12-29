@@ -51,6 +51,16 @@ def pc_open(source_id:str)->dict:
     """Open a local catalog entry as an editable document or reuse its existing version."""
     return s.open_source(source_id)['meta']
 @m.tool()
+def pc_link(path:str)->dict:
+    """Open a local photo by path without indexing its directory. Reuses existing edits."""
+    from pathlib import Path
+    if path.startswith(('\\\\','//')) or not Path(path).is_file():raise ValueError('本地图片路径无效')
+    return s.link(path)['meta']
+@m.tool()
+def pc_progress(doc:str,title:str,status:str='running',completed:int|None=None,total:int|None=None)->dict:
+    """Optional stage during long external work. Tools already update the UI. Use running/done/failed/cancelled and optional actual counts."""
+    return s.progress(doc,title,status,completed,total)
+@m.tool()
 def pc_landmarks(doc:str,kind:str='face')->list:
     """Normalized face or pose coordinates on the developed base."""
     if kind not in ['face','pose']:raise ValueError('expected face or pose')

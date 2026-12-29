@@ -1,12 +1,32 @@
 # Codex bridge and panel protocol
 
-Start the local studio before starting the stdio server. Replace the sample paths with absolute paths from your checkout.
+After setup, replace the sample paths with absolute paths from your checkout. The stdio server can start the local studio on demand.
 
 ```toml
 [mcp_servers.photocore]
 command = 'C:\src\LatenForge_MCP\.venv\Scripts\python.exe'
 args = ['C:\src\LatenForge_MCP\mcp_bridge.py']
 ```
+
+## Live editing
+
+Use the existing tools in any order. Opening a photo with `pc_link(path)` or `pc_open(source_id)`, inspecting pixels, editing or exporting brings up the local editor in the default browser if needed. Listing files, reading document metadata and checking the queue leave the browser alone. Automatic service startup and browser launch apply to the default studio on port 7926. The diagnostic CLI command `doctor` checks an already running service.
+
+The server publishes tool activity through the editor's existing WebSocket. It reuses a matching tab or selects one available follower, preferring a visible tab. **Follow Codex** is per tab. Switch it off to stay on the current photo. A pause, unsent text, a local draft or an active gesture can prevent a switch. Saved changes still synchronize. No conversation binding, agent polling or additional tool calls are required.
+
+`pc_view` previews with a patch and source `current` can temporarily overlay the matching image or crop. The editor uses the exact returned bytes without a second render. Only the four most recent previews of at most 4 MiB each are retained in memory, for at most 25 seconds. Display ends after 20 seconds or when the revision changes. Larger previews still reach the caller. Previews never enter history. Local editing, comparison and mask views take priority.
+
+For longer work outside the tools, `pc_progress` and `Studio.progress` optionally report a short stage title and actual step counts. Use `running`, `done`, `failed` or `cancelled`. Omit both counts for an indeterminate stage. The editor only receives reported actions and stages. It has no access to the agent's conversation or reasoning.
+
+```python
+s.progress(doc, "Matching tones", completed=1, total=3)
+# Optional updates during external work
+s.progress(doc, "Ready for review", status="done", completed=3, total=3)
+```
+
+Set `PHOTOCORE_AUTO_UI=0` for a background client to disable browser launch, following and temporary previews. Set `PHOTOCORE_AUTOSTART=0` to require an already running service. `--no-browser` on the manual launcher only skips the initial tab.
+
+Some short-lived Windows MCP clients stop their entire process tree on exit. To keep the editor available between those sessions, start it once from the parent process with `Studio().docs()` or `.\Start-PhotoCore.cmd --no-browser`. The supplied stdio smoke test does this automatically.
 
 ## One edit, one receipt
 

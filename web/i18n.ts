@@ -8,6 +8,8 @@ export function setLanguage(next:Language){
 }
 document.documentElement.lang=lang==='zh'?'zh-CN':'en'
 const en:Record<string,string>={
+'跟随 Codex':'Follow Codex','停止跟随 Codex':'Stop following Codex','试调预览':'Unsaved preview','任务进度':'Task progress',
+'检查画面':'Inspect photo','定位关键点':'Detect landmarks','读取 RAW':'Read RAW','生成选区':'Select subject','精细抠图':'Refine matte','清空选区':'Clear selection','显影':'Develop','准备局部编辑':'Prepare local edit','本地算法':'Custom operation',
 '待 Codex 领取':'Waiting for Codex','待领取':'Queued','处理中':'Running','已完成':'Done','未完成':'Failed','已取消':'Cancelled','已过期':'Outdated','面板设计':'Panel design',
 '发给 Codex':'Ask Codex','继续调整':'Refine','生成智能面板':'Design panel with Codex','发送':'Send','请检查 Codex 登录':'Check Codex sign-in','重试':'Retry','隐藏回执':'Dismiss','取消请求':'Cancel request',
 '说明':'Details','画布锚点':'On-image pins','由 Codex 设计':'Ask Codex','jaw':'Jaw','chin':'Chin','cheeks':'Cheeks','soft':'Soft outline','lips':'Lips','smile':'Smile','mouth':'Mouth','waist':'Waist','shoulders':'Shoulders',

@@ -4,6 +4,7 @@ import {createRoot} from 'react-dom/client'
 import './studio.css'
 import {InteractiveCanvas,Scene} from './InteractiveCanvas'
 import {Bridge,readField,updateFields,scenesFor} from './Bridge'
+import {LiveStatus,useActivity} from './Activity'
 import {lang,tr,setLanguage} from './i18n'
 import {Aperture,SlidersHorizontal,Brush,ScanFace,Layers3,History,Camera,Undo2,Redo2,Download,ImagePlus,Pause,Play,ChevronLeft,ChevronRight,Sparkles,RefreshCcw,Lock,Unlock,Plus,Minus,Hand,X as XIcon,Eye,EyeOff,Trash2,Check,ChevronDown,ChevronUp,ArrowUp,ArrowDown,Sun,Focus,PenLine,Blend,RotateCcw,Clapperboard,Scan,MousePointer2,Image as Picture,SwitchCamera,Clock3,ArrowRight,Expand,Move,Settings2,Palette,Grid2X2,BrainCircuit} from 'lucide-react'
 import {Act,api,Doc,Meta,Point,Tool,tools,toneLabels,neutral,presets,hasMask} from './api'
@@ -50,11 +51,15 @@ function App(){
  const [prompts,G]=useState<Prompts>([]),[overlay,O]=useState(false),[selected,I]=useState(0),[focus,J]=useState(0)
  const [vectors,showVectors]=useState(false),[warpDiff,showWarpDiff]=useState(false),[region,focusRegion]=useState<Region|null>(null)
  const [diff,Y]=useState(false),[compare,C]=useState(false),[zoom,B]=useState(0),[hist,H]=useState<number[]>([])
- const [history,L]=useState<any[]>([]),[exp,X]=useState(false),[job,W]=useState(''),[agent,R]=useState(''),[color,K]=useState('#d4e1eb')
+ const [history,L]=useState<any[]>([]),[exp,X]=useState(false),[job,W]=useState(''),[color,K]=useState('#d4e1eb')
  const [preview,V]=useState<any>({}),pr=useRef<any>({}),timer=useRef<any>(0),[note,T]=useState(''),[download,Z]=useState<any>(null)
  const [category,categoryTo]=useState('脸型')
  const [dtEV,DE]=useState(0),[people,PE]=useState(1),[person,PI]=useState(0)
  const active=useRef<Doc|null>(null),file=useRef<HTMLInputElement>(null),patch=useRef<HTMLInputElement>(null),writing=useRef(false)
+ const blocked=!!(doc?.paused||job||library||exp||prompts.length||Object.keys(preview).length)
+ const live=useActivity(doc?.meta.id||'',blocked)
+ const trial=live.follow&&!blocked&&!compare&&!diff&&!warpDiff&&!overlay&&mode==='pan'?live.activity?.operation?.preview:undefined
+ const frame=trial&&trial.head===doc?.head&&trial.rev===doc.rev?trial:undefined
  const clear=()=>{pr.current={};V({});clearTimeout(timer.current)}
  const setDoc=(d:Doc)=>{
   const old=active.current
@@ -63,10 +68,10 @@ function App(){
     deferred.current=d;return
   }
   if(old?.meta.id!==d.meta.id){
-   deferred.current=null;pickPreset('');togglePins(true);showVectors(false);showWarpDiff(false);focusRegion(null);C(false);Y(false);G([]);I(0);O(false);J(0);B(0);H([]);PI(0);PE(1);Z(null);R('');DE(0);T('')
+   deferred.current=null;pickPreset('');togglePins(true);showVectors(false);showWarpDiff(false);focusRegion(null);C(false);Y(false);G([]);I(0);O(false);J(0);B(0);H([]);PI(0);PE(1);Z(null);DE(0);T('')
    localStorage.setItem('photocore.doc',d.meta.id)
    const url=new URL(location.href)
-   if(url.searchParams.has('doc') && url.searchParams.get('doc')!==d.meta.id){
+   if(url.searchParams.get('doc')!==d.meta.id){
     url.searchParams.set('doc',d.meta.id)
     window.history.replaceState(null,'',url)
    }
@@ -77,40 +82,49 @@ function App(){
   active.current=d;D(d)
   if(!editing||old?.visual!==d.visual)clear()
  }
- async function list(initial=false){
+ async function list(){
   const rows=await api('docs');setDocs(rows)
-  if((initial||!active.current)&&rows.length){
+  if(!requested.current&&!active.current&&rows.length){
     const target=new URLSearchParams(location.search).get('doc')
     const last=localStorage.getItem('photocore.doc')
     await open(rows.find((r:Meta)=>r.id===target)?.id||rows.find((r:Meta)=>r.id===last)?.id||rows[0].id)
   }
  }
- const requested=useRef('')
- async function open(id:string){
-  requested.current=id
-  try{const d=await api('doc/'+id);if(requested.current===id)setDoc(d)}catch(e:any){E(e.message)}
+ const requested=useRef(''),sequence=useRef(0),guard=useRef<(()=>boolean)|undefined>(undefined)
+ async function open(id:string,canSwitch?:()=>boolean){
+  const n=++sequence.current
+  requested.current=id;guard.current=canSwitch
+  try{
+   const d=await api('doc/'+id)
+   if(n===sequence.current&&(!canSwitch||canSwitch()))setDoc(d)
+  }catch(e:any){if(n===sequence.current)E(e.message)}
+  finally{if(n===sequence.current){requested.current='';guard.current=undefined}}
  }
  useEffect(()=>{
-   list(true).catch(e=>E(e.message))
+   list().catch(e=>E(e.message))
    let alive=true,retry:any,ws:WebSocket
    function connect(){
     ws=new WebSocket('ws://'+location.host+'/events')
-    ws.onopen=()=>{N(true);const d=active.current;if(d)open(d.meta.id);window.dispatchEvent(new Event("pc-inbox"))}
-    ws.onclose=()=>{N(false);if(alive)retry=setTimeout(async()=>{
+    ws.onopen=()=>{N(true);live.connect(ws);const d=active.current;if(d)open(d.meta.id);window.dispatchEvent(new Event("pc-inbox"))}
+    ws.onclose=()=>{N(false);live.connect(null);if(alive)retry=setTimeout(async()=>{
       try{await fetch('/',{cache:'no-store'})}catch{}
-      if(alive)connect()
+      if(alive){connect();list().catch(()=>{})}
     },1600)}
     ws.onmessage=e=>{
       const m=JSON.parse(e.data)
+      if(m.event==='activity'){live.receive(m,open);return}
       if(m.event==='library')list().catch(e=>E(e.message))
-      if(active.current?.meta.id!==m.doc)return
+      if((requested.current||active.current?.meta.id)!==m.doc)return
+      if(requested.current&&active.current?.meta.id!==m.doc){
+        if(m.event==='doc'||m.event==='panel')open(m.doc,guard.current)
+        return
+      }
       if(m.event==='inbox')window.dispatchEvent(new Event('pc-inbox'))
       if(m.event==='panel')open(m.doc)
       if(m.event==='doc'&&m.rev>active.current!.rev&&(m.actor==='agent'||!writing.current)){
         open(m.doc)
         if(m.actor==='agent'&&(m.op==='ui'||m.op==='custom'||m.op==='design'))T('智能面板已更新')
       }
-      if(m.event==='job')R(m.title)
     }
    }
    connect();return()=>{alive=false;clearTimeout(retry);ws.close()}
@@ -177,7 +191,7 @@ function App(){
  })
  const head=<header><div className="logo"><img src="/assets/aperture.svg" alt=""/><h1>Latent Forge</h1></div>
   <div className="source"><span>{tr(doc?.meta.name||'工作室')}</span><span>{doc?.meta.raw?'RAW':doc?.meta.name.split('.').pop()?.toUpperCase()}</span></div>
-  <div className="stamp"><i className={online?'online':''}/>{tr(!online?'离线':job||agent||(doc?.paused?'已接管':doc?tr('已保存 · V')+doc.rev:'已连接'))}</div>
+  <div className="stamp"><i className={online?'online':''}/>{tr(!online?'离线':job||(doc?.paused?'已接管':doc?tr('已保存 · V')+doc.rev:'已连接'))}</div>
   <div className="headBtns">
    <button className="language" title={tr(lang==='zh'?'English':'简体中文')} onClick={()=>{setLanguage(lang==='zh'?'en':'zh');redraw(x=>x+1)}}>{tr(lang==='zh'?'EN':'中')}</button>
    <Compute/>
@@ -194,7 +208,7 @@ function App(){
    <h3>{tr("导出当前版本")}</h3>{[['jpg','JPEG','分享用 · sRGB'],['png','PNG','RGB 16 位'],['tif','TIFF','16 位 · 嵌入 ICC'],['cutout','透明抠图','PNG · 当前选区'],['alpha','蒙版','灰度 PNG 16 位']].map(([k,n,t])=><button key={k} onClick={()=>output(k)}>{tr(n)}<small>{tr(t)}</small></button>)}
   </div></>}
   {(err||note||download)&&<div className="toast" role="status">{tr(err||note)||(download&&<a href={'/api/files/'+encodeURIComponent(download.name)} download title={download.path}>{tr("已保存 ")}{download.name}{tr(" · 下载副本")}</a>)}<button title={tr("关闭提示")} onClick={()=>{E('');T('');Z(null)}}><XIcon/></button></div>}</>
- if(!doc)return <>{head}<div className="empty"><img width="52" src="/assets/aperture.svg" alt="Latent Forge"/><h2>{tr("打开照片开始编辑")}</h2><p>{tr("支持 JPEG、TIFF、PNG 与相机 RAW")}</p><button className="primary" disabled={!!job} onClick={()=>file.current?.click()}>{tr(job||'从本机导入')}</button><button onClick={()=>showLibrary(true)}>{tr("本地图库")}</button></div>{notices}</>
+ if(!doc)return <>{head}<div className="empty"><img width="52" src="/assets/aperture.svg" alt="Latent Forge"/><h2>{tr("打开照片开始编辑")}</h2><p>{tr("支持 JPEG、TIFF、PNG 与相机 RAW")}</p><button className="primary" disabled={!!job} onClick={()=>file.current?.click()}>{tr(job||'从本机导入')}</button><button onClick={()=>showLibrary(true)}>{tr("本地图库")}</button></div><LiveStatus activity={live.activity}/>{notices}</>
  const {meta,state:s}=doc,tone={...s.tone,...preview.tone},mask={...s.mask,...preview.mask},pts:Point[]=preview.points||s.points,point=pts[selected],layers=preview.layers||s.layers
  const plan:Warp|undefined=preview.warp||s.warp
  const countPins=s.points.length+(plan?.controls.reduce((count,c)=>count+c.pulls.length,0)||0)
@@ -348,9 +362,10 @@ function App(){
  <div className="work">
    <nav>{tools.map((name,i)=>{const Icon=icons[i];return <button className={tool===name?'on':''} key={i} onClick={()=>go(name)}><Icon/>{tr(name)}</button>})}</nav>
    <section className="viewer">
-    <Canvas renderScenes={scale=>tool==='调色'&&tab==='智能'&&pins&&scenes.filter(v=>v.overlay).map(v=>interactive(v,scale))} vectors={vectors} warpDiff={!!plan&&warpDiff} region={region} key={meta.id} doc={doc} act={act} tool={tool} mode={mode} overlay={overlay} size={size} showDiff={diff} selected={selected} select={I} prompts={prompts} setPrompts={G} focus={focus} compare={compare} setCompare={C} buttons={zoom} report={E} hist={H} busy={!!job} patch={preview}/>
+    <Canvas frame={frame} renderScenes={scale=>tool==='调色'&&tab==='智能'&&pins&&scenes.filter(v=>v.overlay).map(v=>interactive(v,scale))} vectors={vectors} warpDiff={!!plan&&warpDiff} region={region} key={meta.id} doc={doc} act={act} tool={tool} mode={mode} overlay={overlay} size={size} showDiff={diff} selected={selected} select={I} prompts={prompts} setPrompts={G} focus={focus} compare={compare} setCompare={C} buttons={zoom} report={E} hist={H} busy={!!job} patch={preview}/>
+    <LiveStatus activity={live.activity} trial={!!frame}/>
    </section>
-   <aside><Bridge doc={doc} key={meta.id} tool={tool} person={person} point={selected} preset={tool==='修形'?preset:''} region={region} report={E} show={()=>{go('调色');A('智能')}}/>
+   <aside><Bridge follow={live.follow} toggleFollow={live.toggle} doc={doc} key={meta.id} tool={tool} person={person} point={selected} preset={tool==='修形'?preset:''} region={region} report={E} show={()=>{go('调色');A('智能')}}/>
     <fieldset key={tool} disabled={!!job}>{panel}</fieldset></aside>
  </div>
  <footer>

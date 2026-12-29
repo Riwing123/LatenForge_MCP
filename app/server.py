@@ -1,11 +1,12 @@
 """Local-only transport. Never accept scripts, arbitrary disk reads or network URLs from the web client."""
-from fastapi import FastAPI,Request,WebSocket,WebSocketDisconnect,UploadFile,HTTPException
+from fastapi import FastAPI,Request,WebSocket,WebSocketDisconnect,UploadFile,HTTPException,Depends
 from fastapi.responses import FileResponse,JSONResponse,Response
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.concurrency import run_in_threadpool
 from xml.etree.ElementTree import ParseError
-import asyncio,os,secrets,logging,shutil,uuid
+import asyncio,os,secrets,logging,shutil,uuid,json
+from .live import Live,Progress
 from .media import ROOT,PROJECT,OBJECTS,CACHE,EXPORT,RAW,TYPES,Path,cv,np,encode,import_master,read_raw,proxy,put,decode,rawpy
 from .state import get,catalog,add,history,Conflict
 from .pixels import render,big_lock,export
@@ -21,7 +22,7 @@ APIKEY=secrets.token_urlsafe(36)
 keyfile=KEYDIR/f'agent-{PORT}.key'
 app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
 app.add_middleware(TrustedHostMiddleware,allowed_hosts=['127.0.0.1','localhost'])
-sockets=set()
+live=Live(PORT)
 log=logging.getLogger('uvicorn.error')
 DIST=ROOT/'web/dist'
 def same_origin(req):
@@ -31,6 +32,7 @@ def same_origin(req):
 async def guard(req:Request,call_next):
     agent=secrets.compare_digest(req.headers.get('x-agent',''),APIKEY)
     req.state.actor='agent' if agent else 'user'
+    req.state.live=agent and live.enabled and req.headers.get('x-pc-auto-ui')!='0'
     if not same_origin(req):return Response(status_code=403)
     if req.url.path.startswith('/api') and not agent:
         if req.cookies.get('pc'+str(PORT))!=COOKIE or (req.method!='GET' and req.headers.get('x-pc')!='1'):
@@ -53,15 +55,48 @@ def health():return {'service':'PhotoCore','version':'0.2'}
 @app.websocket('/events')
 async def ws(w:WebSocket):
     if not same_origin(w) or w.cookies.get('pc'+str(PORT))!=COOKIE:return await w.close(code=1008)
-    await w.accept();sockets.add(w)
+    await w.accept()
+    client=live.attach(w)
+    async def transmit():
+        try:
+            while (event:=await client.queue.get()) is not None:
+                await asyncio.wait_for(w.send_json(event),timeout=3)
+        except Exception:pass
+        try:await w.close(code=1013)
+        except RuntimeError:pass
+    writer=asyncio.create_task(transmit())
     try:
-        while True:await w.receive_text()
+        while True:
+            data=await w.receive_text()
+            if len(data)>512:continue
+            try:live.watch(client,json.loads(data))
+            except ValueError:pass
     except WebSocketDisconnect:pass
-    finally:sockets.discard(w)
+    finally:
+        live.detach(w)
+        writer.cancel()
+        await asyncio.gather(writer,return_exceptions=True)
 async def push(event):
-    for w in tuple(sockets):
-        try:await asyncio.wait_for(w.send_json(event),timeout=.5)
-        except Exception:sockets.discard(w)
+    for client in live.clients.values():client.send(event)
+
+async def follow(request:Request):
+    doc=request.path_params.get('doc','')
+    with live.track(request,doc,request.url.path.split('/')[2] if doc else 'import'):
+        yield
+
+@app.get('/api/live/{doc}/{token}')
+async def live_frame(doc:str,token:str):
+    frame=live.frames.get(token)
+    if not frame or frame[0]!=doc:raise HTTPException(404)
+    return Response(frame[1],media_type=frame[2])
+
+@app.post('/api/progress/{doc}')
+async def progress(doc:str,body:Progress,request:Request):
+    if request.state.actor!='agent':raise HTTPException(403)
+    if request.state.live:
+        await run_in_threadpool(get,doc)
+        live.report(doc,body)
+    return dict(status=body.status)
 from .channels import routes
 app.include_router(routes(push))
 @app.get('/api/docs')
@@ -74,9 +109,10 @@ def preview_file(key:str):return Response(library.thumb(key),media_type='image/j
 async def scan(body:dict,request:Request):
     if request.state.actor!='agent':raise HTTPException(403)
     return await run_in_threadpool(library.scan,body['folder'],body.get('recursive',False))
-@app.post('/api/catalog/open/{key}')
-async def select_source(key:str):
+@app.post('/api/catalog/open/{key}',dependencies=[Depends(follow)])
+async def select_source(key:str,request:Request):
     d=await run_in_threadpool(library.select,key)
+    request.state.imported=d['meta']['id']
     await push({'event':'library'})
     return d
 @app.get('/api/doctor')
@@ -90,7 +126,7 @@ def hist(doc:str):return history(doc)
 @app.get('/api/thumb/{doc}')
 def thumbnail(doc:str):
     return Response(encode(proxy(get(doc)['meta']['master'],200)),media_type='image/jpeg')
-@app.get('/api/raw/{doc}')
+@app.get('/api/raw/{doc}',dependencies=[Depends(follow)])
 def raw(doc:str,mode:str='inspect',x:int=0,y:int=0,w:int=1,h:int=1):
     meta=get(doc)['meta']
     p=Path(meta['path'])
@@ -100,12 +136,12 @@ def raw(doc:str,mode:str='inspect',x:int=0,y:int=0,w:int=1,h:int=1):
     r=read_raw(p,mode,(x,y,w,h))
     if mode=='thumbnail':return Response(r,media_type='image/jpeg')
     return r
-@app.get('/api/landmarks/{doc}')
+@app.get('/api/landmarks/{doc}',dependencies=[Depends(follow)])
 def points(doc:str,kind:str='face'):
     if kind not in ['face','pose']:raise ValueError('需为 face 或 pose')
     return vision.landmarks(get(doc)['state']['master'],kind)
-@app.post('/api/view/{doc}')
-def view(doc:str,body:dict):
+@app.post('/api/view/{doc}',dependencies=[Depends(follow)])
+def view(doc:str,body:dict,request:Request):
     d=get(doc,body.get('head'))
     patch=body.get('patch')
     source=body.get('source','current')
@@ -123,30 +159,33 @@ def view(doc:str,body:dict):
         if fmt=='stats':
             return {'width':img.shape[1],'height':img.shape[0],'mean':img.mean(axis=(0,1)).tolist(),
                     'rgb': [np.histogram(img[:,:,k],bins=256,range=(0,65536))[0].tolist() for k in range(3)] if img.ndim==3 else []}
-        return Response(encode(img,fmt),media_type='image/png' if fmt=='png' else 'image/jpeg',
+        data=encode(img,fmt)
+        media='image/png' if fmt=='png' else 'image/jpeg'
+        if request.state.live and not d['paused'] and patch and source=='current':
+            request.state.frame=(data,media,d['head'],d['rev'],rect)
+        return Response(data,media_type=media,
           headers={'X-Head':str(d['head']),'X-Size':f'{img.shape[1]}x{img.shape[0]}'})
 @app.post('/api/change/{doc}')
 async def change(doc:str,body:dict,request:Request):
     actor=request.state.actor
     if actor=='user' and body.get('op') in ('custom','ui'):raise ValueError('请通过本地 SDK 发布')
     if 'event' in body and (actor!='agent' or body.get('op')=='ui'):raise HTTPException(403)
-    if body.get('op')=='ui':
+    with live.track(request,doc,body.get('op','edit'),body.get('title')):
         d=await run_in_threadpool(apply,doc,body,actor)
-        await push(dict(event='panel',doc=doc,panelRev=d['panelRev']))
-        return d
-    if actor=='agent':await push(dict(event='job',doc=doc,title=body.get('title',body.get('op',''))))
-    try:
-        d=await run_in_threadpool(apply,doc,body,actor)
+        if body.get('op')=='ui':
+            await push(dict(event='panel',doc=doc,panelRev=d['panelRev']))
+            return d
         if body.get('event'):await push(dict(event='inbox',doc=doc))
         await push(dict(event='doc',doc=doc,rev=d['rev'],actor=actor,op=body.get('op','edit')))
         return d
-    finally:
-        if actor=='agent':await push(dict(event='job',doc=doc,title=''))
-@app.post('/api/link')
+@app.post('/api/link',dependencies=[Depends(follow)])
 async def link(body:dict,request:Request):
     if request.state.actor!='agent':raise HTTPException(403)
     meta=await run_in_threadpool(import_master,body['path'])
-    new=add(meta);await push({'event':'library'});return get(new)
+    new=add(meta)
+    request.state.imported=new
+    await push({'event':'library'})
+    return get(new)
 @app.post('/api/field')
 def field(request:Request,file:UploadFile,width:int,height:int):
     if request.state.actor!='agent':raise HTTPException(403)
@@ -183,12 +222,12 @@ async def upload(file:UploadFile,patch:bool=False):
         raise
     if not patch:await push({'event':'library'})
     return r
-@app.post('/api/prepare/{doc}')
+@app.post('/api/prepare/{doc}',dependencies=[Depends(follow)])
 def prepare(doc:str,body:dict,request:Request):
     if request.state.actor!='agent':raise HTTPException(403)
     from .bundle import prepare as make_bundle
     return make_bundle(get(doc),body['base'],body.get('rect'),int(body.get('padding',128)))
-@app.post('/api/export/{doc}')
+@app.post('/api/export/{doc}',dependencies=[Depends(follow)])
 def output(doc:str,body:dict):return export(get(doc,body.get('head')),body['format'])
 @app.get('/api/files/{name}')
 def download(name:str):

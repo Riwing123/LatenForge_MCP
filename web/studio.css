@@ -33,7 +33,18 @@ nav button svg{width:21px;height:21px;stroke-width:1.55}
 nav button.on{color:#fff;font-weight:600}
 nav button.on svg{stroke-width:2.1}
 nav button:not(:disabled):hover{background:#131313}
-.viewer{border-radius:16px;background:var(--panel);display:grid;grid-template-rows:minmax(0,1fr) 45px;overflow:hidden}
+.viewer{position:relative;border-radius:16px;background:var(--panel);display:grid;grid-template-rows:minmax(0,1fr) 45px;overflow:hidden}
+.liveStatus{position:absolute;bottom:56px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;max-width:calc(100% - 24px);padding:8px 13px;border-radius:9px;background:#101012ed;box-shadow:0 1px 8px #0003,inset 0 0 0 1px #ffffff18;font-size:12px;pointer-events:none;white-space:nowrap;overflow:hidden}
+.liveStatus span{min-width:0;overflow:hidden;text-overflow:ellipsis;color:#ddd}
+.liveStatus svg,.bridge .follow[aria-pressed=true]{color:var(--accent);flex:none}
+.liveStatus[data-status=done] svg{color:#89d4a4}
+.liveStatus[data-status=failed] svg{color:#ff8980}
+.liveStatus small{color:#eee}
+.liveStatus progress{position:absolute;left:0;bottom:0;width:100%;height:2px;appearance:none;background:#ffffff19;border:0;accent-color:var(--accent)}
+.liveStatus progress::-webkit-progress-bar{background:#ffffff19}
+.liveStatus progress::-webkit-progress-value{background:var(--accent)}
+@keyframes liveSpin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:no-preference){.liveStatus[data-status=running] svg{animation:liveSpin 1.5s linear infinite}}
 .stage{position:relative;overflow:hidden;touch-action:none;display:grid;place-items:center;user-select:none;isolation:isolate}
 .frame{position:absolute;pointer-events:none}
 .frame img,.frame svg{display:block;user-select:none;position:absolute;inset:0;width:100%;height:100%}

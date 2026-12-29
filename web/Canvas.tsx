@@ -2,13 +2,14 @@ import {tr} from './i18n'
 import React,{useState,useEffect,useRef,useLayoutEffect} from 'react'
 import {Guides,Region} from './Warp'
 import {api,Doc,Point,Act,Tool,Stroke} from './api'
+import type {Frame} from './Activity'
 import {Minus,Plus,Scan,Columns2,Hand,MoveDiagonal,Eye,Undo2} from 'lucide-react'
 type Mode='add'|'subtract'|'hq'|'exclude'|'pan'|'warp'
 type XY=[number,number]
 export type Prompts=[number,number,number][]
 type Props={renderScenes:(scale:number)=>React.ReactNode,vectors:boolean,warpDiff:boolean,region:Region|null,doc:Doc,act:Act,tool:Tool,mode:Mode,overlay:boolean,size:number,showDiff:boolean,selected:number,select:(i:number)=>void,prompts:Prompts,setPrompts:(p:Prompts)=>void,focus:number,compare:boolean,setCompare:(b:boolean)=>void,buttons:number,report:(e:string)=>void,hist:(a:number[])=>void,busy:boolean,patch:any}
 const clamp=(n:number,l:number,h:number)=>Math.max(l,Math.min(h,n))
-export function Canvas({renderScenes,vectors,warpDiff,region,doc,act,tool,mode,overlay,size,showDiff,selected,select,prompts,setPrompts,focus,compare,setCompare,buttons,report,hist,busy,patch}:Props){
+export function Canvas({frame,renderScenes,vectors,warpDiff,region,doc,act,tool,mode,overlay,size,showDiff,selected,select,prompts,setPrompts,focus,compare,setCompare,buttons,report,hist,busy,patch}:Props&{frame?:Frame}){
  const {w,h,id}=doc.meta
  const el=useRef<HTMLDivElement>(null), img=useRef<HTMLImageElement>(null)
  const [area,A]=useState([0,0]),[zoom,Z]=useState(1),[pan,B]=useState<XY>([0,0]),[cut,C]=useState(50)
@@ -140,6 +141,9 @@ export function Canvas({renderScenes,vectors,warpDiff,region,doc,act,tool,mode,o
    {url?<div className="frame" style={{left,top,width,height}}>
      <img src={url} ref={img} draggable={false} alt={doc.meta.name} onLoad={histogram}/>
      {tile&&<img src={tile.url} draggable={false} alt="" style={{left:tile.x*scale,top:tile.y*scale,width:tile.tw*scale,height:tile.th*scale}}/>}
+     {frame&&<img key={frame.token} className="agentFrame" src={'/api/live/'+id+'/'+frame.token} alt="" draggable={false}
+        onError={e=>{e.currentTarget.style.display='none'}}
+        style={frame.rect?{left:frame.rect[0]*scale,top:frame.rect[1]*scale,width:frame.rect[2]*scale,height:frame.rect[3]*scale}:undefined}/>}
      {compare&&orig&&<><img src={orig} draggable={false} alt={tr("原片")} style={{clipPath:'inset(0 '+(100-cut)+'% 0 0)'}}/>{tile?.original&&<img src={tile.original} alt="" style={{left:tile.x*scale,top:tile.y*scale,width:tile.tw*scale,height:tile.th*scale,clipPath:'inset(0 '+clamp((tile.x+tile.tw-w*cut/100)/tile.tw*100,0,100)+'% 0 0)'}}/>}<div className="split" style={{left:cut+'%'}}><Columns2 size={18}/></div><span className="beforeTag">{tr("原片")}</span></>}
      <svg width={width} height={height} viewBox={'0 0 '+w+' '+h}>
        {plan&&vectors&&!compare&&<Guides plan={plan} scale={scale}/>}

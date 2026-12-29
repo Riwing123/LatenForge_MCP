@@ -1,5 +1,5 @@
 import React,{useEffect,useState,useRef} from 'react'
-import {ArrowUp,Check,LoaderCircle,PanelTop,RefreshCw,X} from 'lucide-react'
+import {ArrowUp,Check,LoaderCircle,PanelTop,Radio,RefreshCw,X} from 'lucide-react'
 import {api,Doc,Tool} from './api'
 import {lang,tr} from './i18n'
 import {Region} from './Warp'
@@ -11,8 +11,8 @@ type EventRow={id:string,kind:'edit'|'panel',prompt:string,preset:string,receipt
 const client=crypto.randomUUID()
 const presetLabels:Record<string,string>={jaw:'收拢下颌',chin:'调整下巴',cheeks:'收窄面颊',soft:'柔和轮廓',lips:'饱满唇形',smile:'上扬嘴角',mouth:'收窄唇宽',waist:'收拢腰线',shoulders:'舒展肩线'}
 const statusText:Record<string,string>={queued:'待领取',running:'处理中',failed:'未完成',done:'已完成',cancelled:'已取消',superseded:'已过期'}
-type Props={doc:Doc,tool:Tool,person:number,point:number,preset:string,region:Region|null,report:(s:string)=>void,show:()=>void}
-export function Bridge({doc,tool,person,point,preset,region,report,show}:Props){
+type Props={follow:boolean,toggleFollow:()=>void,doc:Doc,tool:Tool,person:number,point:number,preset:string,region:Region|null,report:(s:string)=>void,show:()=>void}
+export function Bridge({follow,toggleFollow,doc,tool,person,point,preset,region,report,show}:Props){
  const [text,write]=useState(''),[rows,load]=useState<EventRow[]>([]),[sending,send]=useState(false),[hidden,hide]=useState<string[]>([])
  const [bound,bind]=useState(false)
  const [expanded,toggle]=useState(false)
@@ -54,6 +54,7 @@ export function Bridge({doc,tool,person,point,preset,region,report,show}:Props){
  return <div className="bridge">
    <form onSubmit={e=>{e.preventDefault();submit('edit')}}>
      <input maxLength={1200} aria-label={tr('发给 Codex')} placeholder={doc.paused?tr('已接管'):preset?tr('继续调整')+' · '+tr(presetLabels[preset]||preset):tr('发给 Codex')} value={text} onChange={e=>write(e.target.value)}/>
+     <button type="button" className="follow" title={tr(follow?'停止跟随 Codex':'跟随 Codex')} aria-label={tr('跟随 Codex')} aria-pressed={follow} onClick={toggleFollow}><Radio/></button>
      <button type="button" title={tr('生成智能面板')} aria-label={tr('生成智能面板')} onClick={()=>submit('panel')} disabled={sending||doc.paused}><PanelTop/></button>
      <button className="send" title={tr('发送')} aria-label={tr('发送')} disabled={sending||doc.paused||(!text.trim()&&!preset)}><ArrowUp/></button>
    </form>

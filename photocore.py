@@ -9,17 +9,35 @@ class Studio:
         self.port=port or int(os.getenv('PHOTOCORE_PORT','7926'))
         self.url=f'http://127.0.0.1:{self.port}/api/'
     def request(self,path,body=None,files=None):
-        token=(ROOT/f'.runtime/agent-{self.port}.key').read_text().strip()
+        key=ROOT/f'.runtime/agent-{self.port}.key'
+        auto=self.port==7926 and path!='doctor' and os.getenv('PHOTOCORE_AUTOSTART','1')!='0'
+        def start():
+            from scripts.launch import ensure_studio
+            ensure_studio(from_client=True)
+            return key.read_text().strip()
+        headers={'X-Agent':start() if auto and not key.is_file() else key.read_text().strip()}
+        if os.getenv('PHOTOCORE_AUTO_UI')=='0':headers['X-PC-Auto-UI']='0'
         if files:
             import httpx
             with httpx.Client(trust_env=False,timeout=300) as c:
-                r=c.post(self.url+path,headers={'X-Agent':token},files=files)
+                try:r=c.post(self.url+path,headers=headers,files=files)
+                except httpx.ConnectError:
+                    if not auto:raise
+                    headers['X-Agent']=start()
+                    r=c.post(self.url+path,headers=headers,files=files)
                 if not r.is_success:raise ValueError(r.text)
                 return r.json()
         c=http.client.HTTPConnection('127.0.0.1',self.port,timeout=300)
         try:
             data=None if body is None else json.dumps(body,allow_nan=False).encode()
-            c.request('GET' if body is None else 'POST','/api/'+path,data,{'X-Agent':token,'Content-Type':'application/json'})
+            # Only reconnect before sending any bytes. A committed write must
+            # never be replayed when the response was delayed or interrupted.
+            try:c.connect()
+            except ConnectionRefusedError:
+                if not auto:raise
+                headers['X-Agent']=start()
+                c.connect()
+            c.request('GET' if body is None else 'POST','/api/'+path,data,{**headers,'Content-Type':'application/json'})
             r=c.getresponse()
             payload=r.read()
             if r.status!=200:raise ValueError(payload.decode('utf8',errors='replace'))
@@ -31,6 +49,9 @@ class Studio:
     def open_source(self,key):return self.request('catalog/open/'+key,{})
     def link(self,path):return self.request('link',{'path':str(Path(path).resolve())})
     def get(self,doc):return self.request('doc/'+doc)
+    def progress(self,doc,title,status='running',completed=None,total=None):
+        """Optional stage for long jobs. Never writes document state."""
+        return self.request('progress/'+doc,dict(title=title,status=status,completed=completed,total=total))
     def edit(self,doc,base,op='edit',title=None,**kwargs):
         body={'base':base,'op':op,'title':title or op,'request':uuid.uuid4().hex,**kwargs}
         return self.request('change/'+doc,body)
@@ -101,7 +122,7 @@ class Studio:
         return self.edit(doc,base,'custom','安装本地算法',operation={'hash':digest,'params':params},panel=panel)
 def main():
     ap=argparse.ArgumentParser(description='PhotoCore CLI. Use @file.json for a JSON body.')
-    ap.add_argument('action',choices=['docs','doctor','link','get','history','edit','view','raw','face','pose','export','panel','patch','install','index','catalog','open','prepare','design','tune','field','contexts','events','claim','finish','canvas','connect','disconnect'])
+    ap.add_argument('action',choices=['docs','doctor','link','get','history','edit','view','raw','face','pose','export','panel','patch','install','index','catalog','open','prepare','design','tune','field','contexts','events','claim','finish','canvas','connect','disconnect','progress'])
     ap.add_argument('target',nargs='?',default='')
     ap.add_argument('arg',nargs='?',default='')
     ap.add_argument('--out');ap.add_argument('--base',type=int)
@@ -125,6 +146,7 @@ def main():
     elif k=='index':out=s.index(d,a.recursive)
     elif k=='open':out=s.open_source(d)
     elif k=='get':out=s.get(d)
+    elif k=='progress':out=s.progress(d,**obj())
     elif k=='history':out=s.request('history/'+d)
     elif k=='raw':out=s.raw(d,a.arg or 'inspect')
     elif k in ('pose','face'):out=s.request('landmarks/'+d+'?kind='+k)

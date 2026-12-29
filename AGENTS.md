@@ -2,7 +2,8 @@
 
 这里提供可组合的修图工具。根据用户、原片和当前工程选择操作，预设和自动定位都可跳过。程序没有固定的修图顺序。
 
-- 工作台入口为 `.\Start-PhotoCore.cmd --no-browser`。查询 `.\pc.cmd doctor` 和 `.\pc.cmd docs` 可了解服务、计算设备和当前文档。链接 `http://127.0.0.1:7926/?doc=<文档ID>` 可直接打开指定照片。
+- 默认工作台按需启动。用 `pc_link(path)` 打开本地照片，或用 `pc_docs` 查已有文档。看图、试调、编辑、导出会自动同步到界面，照常调用工具即可，无需额外汇报、打开浏览器或轮询。仅在工具之外的长任务中可选用 `pc_progress`。批量静默运行可设置 `PHOTOCORE_AUTO_UI=0`。
+- 手动启动可用 `.\Start-PhotoCore.cmd --no-browser`。查询 `.\pc.cmd doctor` 和 `.\pc.cmd docs` 可了解服务、计算设备和当前文档。链接 `http://127.0.0.1:7926/?doc=<文档ID>` 可直接打开指定照片。
 - Python 接口在 [photocore.py](photocore.py)。工程的 `.venv\Scripts\python.exe` 已安装 NumPy。使用 `Studio().get(doc)` 读取版本和现有面板。修改以 `rev` 为基准，`head` 标识历史节点。用户接管或出现版本冲突时，保留用户的新状态。
 - 用 `s.view(doc, rect=[x,y,w,h], format='png')` 读取全分辨率局部。预览可附加 `patch={'warp': plan}` 或 `patch={'values': values}`，不写历史。几何坐标以正向画布全尺寸像素为准。SDK 的 `s.landmarks` 默认返回像素坐标，MCP 的 `pc_landmarks` 和 HQ-SAM 提示点使用归一化坐标。
 - 可自主设计任意命名的控制项、锚点、保护区及稠密位移场。每个控制项可驱动多个锚点和场。用 `s.field(xy, rect)` 登记 H × W × 2 的局部位移网格，屏幕右、下为正，量纲为全图像素。[下颌示例](examples/custom_portrait.py) 的数值和布点仅适用于示例人像。

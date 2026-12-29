@@ -1,10 +1,9 @@
-"""Start only the local studio. No browser or startup registration in --no-browser mode."""
+"""Start the default studio on demand. Imports stay silent for stdio MCP."""
 import sys,os,subprocess,time,webbrowser,json,http.client
 from pathlib import Path
 from photocore import Studio
 root=Path(__file__).resolve().parents[1]
 runtime=root/'.runtime'
-runtime.mkdir(exist_ok=True)
 def ready():
     c=http.client.HTTPConnection('127.0.0.1',7926,timeout=2)
     try:
@@ -14,17 +13,37 @@ def ready():
         return True
     except (ConnectionRefusedError,TimeoutError):return False
     finally:c.close()
-if not ready():
-    env=dict(os.environ,PHOTOCORE_PORT='7926',PHOTOCORE_PROJECT=str(root/'data/Studio.pcore'),
-             PYTHONUTF8='1',TEMP=str(runtime),TMP=str(runtime))
-    with (runtime/'server.log').open('wb') as out,(runtime/'server.err').open('wb') as err:
-        server=subprocess.Popen([sys.executable,'-m','app.server'],cwd=root,env=env,stdout=out,stderr=err,
-                                stdin=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW)
+def ensure_studio(*,from_client=False):
+    runtime.mkdir(exist_ok=True)
     until=time.monotonic()+45
-    while not ready():
-        if server.poll() is not None or time.monotonic()>until:sys.exit('Start failed, see .runtime/server.err')
-        time.sleep(.3)
-if Path(Studio(7926).request('doctor')['project']).resolve()!=root/'data/Studio.pcore':
-    sys.exit('A different studio is using port 7926.')
-print('http://127.0.0.1:7926/')
-if '--no-browser' not in sys.argv:webbrowser.open('http://127.0.0.1:7926/')
+    # A process-scoped lock handles simultaneous CLI, MCP and desktop starts.
+    with (runtime/'launch.lock').open('a+b') as lock:
+        if os.name=='nt':
+            import msvcrt
+            lock.seek(0)
+            while True:
+                try:msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1);break
+                except OSError:
+                    if time.monotonic()>until:raise TimeoutError('Studio launch timed out')
+                    time.sleep(.15)
+        if not ready():
+            env=dict(os.environ,PHOTOCORE_PORT='7926',PHOTOCORE_PROJECT=str(root/'data/Studio.pcore'),
+                     PYTHONUTF8='1',TEMP=str(runtime),TMP=str(runtime))
+            # A quiet batch client only opts out for its own requests.
+            if from_client:env.pop('PHOTOCORE_AUTO_UI',None)
+            python=root/'.venv/Scripts/python.exe'
+            with (runtime/'server.log').open('wb') as out,(runtime/'server.err').open('wb') as err:
+                server=subprocess.Popen([str(python) if python.is_file() else sys.executable,'-m','app.server'],
+                    cwd=root,env=env,stdout=out,stderr=err,stdin=subprocess.DEVNULL,
+                    creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+            while not ready():
+                if server.poll() is not None or time.monotonic()>until:
+                    raise RuntimeError('Start failed, see .runtime/server.err')
+                time.sleep(.25)
+        if Path(Studio(7926).request('doctor')['project']).resolve()!=root/'data/Studio.pcore':
+            raise RuntimeError('A different studio is using port 7926.')
+
+if __name__=='__main__':
+    ensure_studio()
+    print('http://127.0.0.1:7926/')
+    if '--no-browser' not in sys.argv:webbrowser.open('http://127.0.0.1:7926/')

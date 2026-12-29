@@ -15,6 +15,8 @@ py.exe -3.12 -u -m scripts.design_e2e
 if ($LASTEXITCODE) {throw 'Agent design UI failed'}
 py.exe -3.12 -u -m scripts.bridge_e2e
 if ($LASTEXITCODE) {throw 'Bridge and canvas QA failed'}
+py.exe -3.12 -u -m scripts.live_e2e
+if ($LASTEXITCODE) {throw 'Live studio QA failed'}
 & $py -m scripts.exchange_smoke
 if ($LASTEXITCODE) {throw 'Patch import failed'}
 Write-Output 'PASS'
