@@ -3,7 +3,7 @@ export type Stroke={kind:'brush'|'polygon'|'path',radius:number,mode:'add'|'subt
 export type Mask={label:string,asset:string|null,feather:number,invert:boolean,strokes:Stroke[]}
 export type Layer={mask:Mask,name:string,enabled:boolean,opacity:number,color:string,rgb:string|null,mode:string}
 export type Meta={id:string,name:string,rev:number,w:number,h:number,raw:boolean,info:Record<string,any>,closed?:boolean}
-export type State={warp?:import('./Warp').Warp,look?:{asset:string,name:string,strength:number},tone:Record<string,number>,mask:Mask,points:Point[],layers:Layer[],panel:string,master:string,dt:any[],protection:any,custom:any}
+export type State={warp?:import('./Warp').Warp,look?:{asset:string,name:string,strength:number,afterCustom?:boolean}|null,tone:Record<string,number>,mask:Mask,points:Point[],layers:Layer[],panel:string,master:string,dt:any[],protection:any,custom:any}
 export type Doc={panelRev:number,panelText:string,schema:string,scenes:import('./InteractiveCanvas').Scene[],visual:string,meta:Meta,head:number,rev:number,paused:boolean,undo:boolean,redo:boolean,state:State,ui:any[]}
 export type Act=(op:string,title:string,extra?:Record<string,unknown>)=>Promise<void>
 function readPanelKey(){
@@ -32,7 +32,7 @@ export async function api(path:string,body?:any,binary=false,signal?:AbortSignal
  return binary?r.blob():r.json()
 }
 export function hasMask(m:Mask){return !!m.asset||m.strokes.length>0||m.invert}
-export const tools=['调色','蒙版','修形','图层','暗房','历史'] as const
+export const tools=['智能面板','调色','蒙版','修形','图层','暗房','历史'] as const
 export type Tool=typeof tools[number]
 export const toneLabels:Record<string,string>={ev:'曝光',contrast:'对比度',highlights:'高光',shadows:'阴影',sat:'饱和度',temp:'色温',tint:'色调',fade:'褪色',vignette:'暗角',localEV:'局部曝光',localSat:'局部饱和度'}
 export const presets=[

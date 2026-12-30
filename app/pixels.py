@@ -51,12 +51,16 @@ def render(doc,edge=1600,rect=None,source='current'):
         extent=(fx,fy,field.shape[1],field.shape[0])
     else:extent=(0,0,0,0)
     img=np.empty((th,tw,3),'uint16')
-    lut=None
+    lut=post_lut=None
     amount=0.
     if s.get('look') and s['look']['strength']:
         lut=array(s['look']['asset'])
         if lut.ndim!=4 or lut.shape!=(lut.shape[0],)*3+(3,) or lut.dtype!=np.float32 or not lut.flags.c_contiguous or not 2<=lut.shape[0]<=65:raise ValueError('无效 LUT 格式')
         amount=s['look']['strength']
+        # Imported cubes grade the finished custom image. Leave the fused
+        # GPU/CPU path unchanged for older looks and ordinary photographs.
+        if s['custom'] and s['look'].get('afterCustom'):
+            post_lut,lut=lut,None
     def layers():
         for layer in s['layers']:
             if not layer['enabled'] or layer['opacity']==0:continue
@@ -78,7 +82,10 @@ def render(doc,edge=1600,rect=None,source='current'):
         if not active:img[:]=src[roi]
         else:native.render16(ptr(src),w,h,x,y,tw,th,ptr(args),ptr(packed),base,moving,len(packed),ptr(gate),ptr(field),*extent,ptr(m),ptr(img))
         if lut is not None:native.cube16(ptr(img),th*tw,ptr(lut),len(lut),amount)
-    if s['custom']:img=execute_custom(img,s['custom'],d['id'])
+    if s['custom']:
+        img=execute_custom(img,s['custom'],d['id'])
+        if post_lut is not None:
+            native.cube16(img.ctypes.data,th*tw,post_lut.ctypes.data,len(post_lut),amount)
     if not on_gpu or not has_layers:
         for over,a,opacity,mode in layers():blend(img,over,a,opacity,['normal','screen','multiply'][mode])
     if s['protection']:

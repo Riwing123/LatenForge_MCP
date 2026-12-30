@@ -14,7 +14,7 @@ from .media import ROOT,PROJECT,OBJECTS,CACHE,EXPORT,RAW,TYPES,Path,cv,np,encode
 from .state import get,catalog,add,history,filmstrip,Conflict
 from .pixels import render,big_lock,export
 from .actions import apply,clean_preview
-from . import vision,darktable,library,compute,inference,warp,storage,custom
+from . import vision,darktable,library,compute,inference,warp,storage,custom,looks
 
 PORT=int(os.getenv('PHOTOCORE_PORT','7926'))
 HOSTS=[f'127.0.0.1:{PORT}',f'localhost:{PORT}']
@@ -268,9 +268,23 @@ def field(request:Request,file:UploadFile,width:int,height:int):
     return {'asset':asset,'width':width,'height':height}
 @app.post('/api/cube')
 def cube(file:UploadFile):
-    from .looks import read_cube
-    if Path(file.filename).suffix.lower()!='.cube':raise ValueError('请选择 .cube 文件')
-    return {'asset':read_cube(file.file.read(20*1024*1024+1)),'name':Path(file.filename).stem[:96],'strength':1}
+    return looks.import_cube(file.filename or '',file.file.read(20*1024*1024+1))
+
+@app.get('/api/luts')
+def luts():return looks.lut_catalog()
+
+@app.post('/api/luts/open-folder')
+def open_lut_folder():return looks.open_lut_directory()
+
+class LutName(BaseModel):
+    name:str=Field(min_length=1,max_length=96)
+
+@app.post('/api/luts/{asset}/rename')
+def rename_lut(asset:str,body:LutName):return looks.manage_lut(asset,body.name)
+
+@app.post('/api/luts/{asset}/remove')
+def remove_lut(asset:str):return looks.manage_lut(asset,None)
+
 @app.post('/api/upload')
 async def upload(file:UploadFile,patch:bool=False):
     name=Path(file.filename).name;ext=Path(name).suffix.lower()

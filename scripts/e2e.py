@@ -1,6 +1,6 @@
 """Requires a running scripts.qaserver on port 7927 and system Playwright with Chrome."""
 from pathlib import Path
-import json,time,sys
+import json,time,sys,tempfile
 from playwright.sync_api import sync_playwright,expect
 from photocore import Studio,ROOT
 s=Studio(7927)
@@ -98,7 +98,7 @@ with sync_playwright() as pw:
         except ValueError as e:assert '接管' in str(e)
         else:raise AssertionError('agent should have been paused')
         commit('恢复')
-        step('调色')
+        step('智能面板')
         edit('ui',mode='replace',text=(ROOT/'examples/portrait.panel').read_text(encoding='utf8'))
         saved();btn('修正人物分区').wait_for()
         edit('ui',mode='append',text='<Slider bind="points.0.dx" label="下颌左" min="-50" max="50" />')
@@ -119,17 +119,76 @@ with sync_playwright() as pw:
         assert at()['state']['custom']['params']['lift']==20
         p.wait_for_timeout(1200);shot('plugin')
         edit('reset');saved()
-        step('预设');p.locator('.looks img').nth(5).wait_for()
-        commit('暖调负片');slide('胶片强度',55)
+        # Old recipes stay available. The manual LUT control is independent of built-in looks.
+        for item in s.request('luts')['items']:
+            if item['name'] in ('test-red','qa-red','replace','qa-blue','qa-folder'):
+                s.request('luts/'+item['asset']+'/remove',{})
+        edit('film',kind='negative',strength=.55);saved()
+        step('调色')
+        expect(p.locator('.tabs button')).to_have_text(['智能','专业'])
+        expect(p.locator('.looks')).to_have_count(0)
+        expect(p.get_by_role('slider',name='LUT 强度')).to_have_value('55')
+        slide('对比度',8)
         assert at()['state']['look']['strength']==.55
-        commit('琥珀')
-        p.wait_for_timeout(700);shot('film')
+        def import_cube(name, payload):
+            n=at()['rev']
+            with p.expect_file_chooser() as chooser:step('导入 LUT (.cube)')
+            chooser.value.set_files(dict(name=name,mimeType='text/plain',buffer=payload))
+            saved(n+1)
+            expect(p.locator('.lutControls .line span')).to_have_text(Path(name).stem)
+        cube=b'LUT_3D_SIZE 2\n1 0 0\n0 0 0\n1 1 0\n0 1 0\n1 0 1\n0 0 1\n1 1 1\n0 1 1\n'
+        import_cube('test-red.cube',cube)
+        slide('LUT 强度',42)
+        look=at()['state']['look']
+        assert look['strength']==.42 and look['afterCustom']
+        shot('lut')
+        import_cube('replace.CUBE',cube.replace(b'1 0 0',b'0 0 1',1))
+        assert at()['state']['look']['strength']==1
+        n=at()['rev']
+        step('LUT 库')
+        expect(btn('test-red')).to_be_visible()
+        assert Path(p.get_by_label('本地目录',exact=True).input_value())==ROOT/'.runtime/Qa.pcore/luts'
+        step('重命名 test-red')
+        p.get_by_label('LUT 名称').fill('qa-red')
+        step('保存名称')
+        expect(btn('qa-red')).to_be_visible()
+        with p.expect_file_chooser() as chooser:step('导入 LUT (.cube)')
+        chooser.value.set_files([dict(name=name,mimeType='text/plain',buffer=body) for name,body in [
+            ('duplicate.cube',cube),('qa-blue.cube',cube.replace(b'1 0 0',b'0 1 1',1))]])
+        expect(p.locator('.lutLibrary [role=status]')).to_have_text('新增 1 · 重复 1 · 失败 0')
+        with tempfile.TemporaryDirectory(dir=ROOT/'.runtime') as folder:
+            target=Path(folder)/'nested'
+            target.mkdir()
+            (target/'qa-folder.CUBE').write_bytes(cube.replace(b'1 0 0',b'1 1 0',1))
+            (target/'ignored.txt').write_text('ignore')
+            with p.expect_file_chooser() as chooser:step('导入文件夹')
+            chooser.value.set_files(folder)
+            expect(btn('qa-folder')).to_be_visible()
+        assert at()['rev']==n and at()['state']['look']['name']=='replace'
+        shot('lut-library')
+        p.get_by_placeholder('搜索 LUT').fill('QA-RED')
+        expect(btn('qa-red')).to_be_visible()
+        expect(btn('qa-blue')).to_have_count(0)
+        step('LUT 库')
+        commit('移除 LUT')
+        assert at()['state']['look'] is None and at()['state']['tone']['contrast']==8
+        expect(p.locator('.lutControls .slider')).to_have_count(0)
+        shot('color')
         step('历史');p.locator('.revision').first.wait_for()
         step('导出');p.locator('.exportBox button[type=submit]').click()
         p.locator('.toast a').wait_for()
         step('调色');p.get_by_title('下一张').click()
         expect(p.locator('.source')).to_contain_text(s.docs()[1]['name'])
         p.reload();expect(p.locator('.source')).to_contain_text(s.docs()[1]['name'])
+        next_id=s.docs()[1]['id']
+        n=s.get(next_id)['rev']
+        step('调色');step('LUT 库');step('qa-red');saved(n+1)
+        assert s.get(next_id)['state']['look']=={**look,'name':'qa-red','strength':1}
+        step('移出 LUT 库 qa-red');step('确认移出')
+        expect(btn('qa-red')).to_have_count(0)
+        expect(p.locator('.lutControls .line span')).to_have_text('qa-red')
+        assert s.get(next_id)['rev']==n+1 and s.get(next_id)['state']['look']['asset']==look['asset']
+        p.keyboard.press('Control+z');saved(n+2)
         assert not errors,errors
         print('PASS Web UI + API + dynamic worker',flush=True)
     except:

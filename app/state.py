@@ -69,6 +69,8 @@ class Look(Base):
     asset:str
     name:str=Field(max_length=96)
     strength:float=Field(1,ge=0,le=1)
+    # Preserve the processing order of existing recipes and history entries.
+    afterCustom:bool=False
 class State(Base):
     warp:motion.Warp|None=None
     look:Look|None=None
@@ -201,6 +203,7 @@ with db(True) as c:
     c.executescript("""
     CREATE TABLE IF NOT EXISTS docs(id TEXT PRIMARY KEY, metadata TEXT, head INTEGER, rev INTEGER, redo TEXT, paused INTEGER);
     CREATE TABLE IF NOT EXISTS closed_docs(doc TEXT PRIMARY KEY REFERENCES docs(id));
+    CREATE TABLE IF NOT EXISTS lut_library(asset TEXT PRIMARY KEY, name TEXT NOT NULL, filename TEXT NOT NULL, hidden INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS revisions(id INTEGER PRIMARY KEY, doc TEXT, parent INTEGER, at REAL, author TEXT, title TEXT, state TEXT);
     CREATE INDEX IF NOT EXISTS rev_doc ON revisions(doc,id DESC);
     CREATE TABLE IF NOT EXISTS panels(doc TEXT PRIMARY KEY, scope TEXT, seq INTEGER, content TEXT);

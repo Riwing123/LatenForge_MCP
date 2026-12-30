@@ -12,11 +12,15 @@ import {lang,tr,setLanguage} from './i18n'
 import {Aperture,SlidersHorizontal,Brush,ScanFace,Layers3,History,Camera,Undo2,Redo2,Download,ImagePlus,Pause,Play,ChevronLeft,ChevronRight,Sparkles,RefreshCcw,Lock,Unlock,Plus,Minus,Hand,X as XIcon,Eye,EyeOff,Trash2,Check,ChevronDown,ChevronUp,ArrowUp,ArrowDown,Sun,Focus,PenLine,Blend,RotateCcw,Clapperboard,Scan,MousePointer2,Image as Picture,SwitchCamera,Clock3,ArrowRight,Expand,Move,Settings2,Palette,Grid2X2,BrainCircuit} from 'lucide-react'
 import {Act,api,Doc,Meta,Point,Tool,tools,toneLabels,neutral,presets,hasMask,panelKey} from './api'
 import {Library} from './Library'
+import {LutLibrary} from './LutLibrary'
 import {ExportDialog} from './ExportDialog'
 import {Canvas,Prompts} from './Canvas'
-const icons=[SlidersHorizontal,Brush,ScanFace,Layers3,Aperture,History]
 import {Sl} from './Slider'
 import {WarpEditor,Compute,Region,Warp} from './Warp'
+const icons={智能面板:Sparkles,调色:SlidersHorizontal,蒙版:Brush,修形:ScanFace,图层:Layers3,暗房:Aperture,历史:History}
+// Keep saved looks renderable while the preset browser is disabled.
+const enableLooks=false
+const tabs=(['智能','专业','预设'] as const).filter(t=>enableLooks||t!=='预设')
 function Histogram({values:v,meta}:{values:number[],meta:Meta}){
  const max=Math.max(...v,1)
  const info=meta.info
@@ -48,14 +52,16 @@ function App(){
  const [,redraw]=useState(0)
  const [portrait,setPortrait]=useState<Choice[]>([])
  const viewer=useRef<HTMLElement>(null)
+ const inspector=useRef<HTMLElement>(null)
  const draggingSlider=useRef<{input:HTMLInputElement,cancelled:boolean}|null>(null)
  const deferred=useRef<Doc|null>(null),[pins,togglePins]=useState(true)
- const cube=useRef<HTMLInputElement>(null)
  const [library,showLibrary]=useState(false)
  const [allDocs,setDocs]=useState<Meta[]>([]),[doc,D]=useState<Doc|null>(null),[err,E]=useState(''),[online,N]=useState(false)
  const docs=allDocs.filter(row=>!row.closed)
  const listVersion=useRef(0),[catalogVersion,catalogChanged]=useState(0)
- const [tool,Q]=useState<Tool>('调色'),[tab,A]=useState('智能'),[mode,M]=useState<any>('pan'),[size,F]=useState(75)
+ const [tool,Q]=useState<Tool>('智能面板'),[mode,M]=useState<any>('pan'),[size,F]=useState(75)
+ const [colorTab,setColorTab]=useState<'专业'|'预设'>('专业')
+ const tab=tool==='智能面板'?'智能':colorTab
  const [prompts,G]=useState<Prompts>([]),[overlay,O]=useState(false),[selected,I]=useState(0),[focus,J]=useState(0)
  const [vectors,showVectors]=useState(false),[warpDiff,showWarpDiff]=useState(false),[region,focusRegion]=useState<Region|null>(null)
  const [diff,Y]=useState(false),[compare,C]=useState(false),[zoom,B]=useState(0),[hist,H]=useState<number[]>([])
@@ -147,7 +153,7 @@ function App(){
    const d=await open(id)
    if(!d)return
    if(unread&&(d.state.warp||d.state.custom||d.scenes.length||d.ui.some(b=>b.type==='Portrait'&&b.bind))){
-     go('调色');A('智能')
+     go('智能面板')
    }
    queue.seen(id,d.rev).catch(e=>E(e.message))
  }
@@ -197,7 +203,16 @@ function App(){
    }catch(e:any){E(e.message);clear();if(active.current?.meta.id===d.meta.id)await open(d.meta.id)}
    finally{writing.current=false;W('')}
  }
- function go(tool:Tool){flush();showVectors(false);showWarpDiff(false);Q(tool);M(tool==='蒙版'?'hq':tool==='修形'?'warp':'pan');O(tool==='蒙版');C(false);Y(false)}
+ function go(tool:Tool){
+   flush();showVectors(false);showWarpDiff(false);Q(tool)
+   M(tool==='蒙版'?'hq':tool==='修形'?'warp':'pan');O(tool==='蒙版');C(false);Y(false)
+   if(tool==='智能面板'||tool==='调色')inspector.current?.scrollTo(0,0)
+ }
+ function selectTab(next:typeof tabs[number]){
+   if(next===tab)return
+   if(next!=='智能')setColorTab(next)
+   go(next==='智能'?'智能面板':'调色')
+ }
  function edit(patch:any,title:string){return act('edit',title,{patch})}
  function draft(key:string,item:any,label:string){
     if(writing.current||draggingSlider.current?.cancelled)return
@@ -300,17 +315,23 @@ function App(){
    return <Sl label={l} value={src[prop]} {...{min,max,step,unit}} change={v=>draft(which==='custom'?'params':which,{...src,[prop]:v},l)} finish={()=>flush(l)}/>
  }
  const look=preview.look??s.look
- const filmPanel=<><h3>{tr("胶片模拟")}</h3>
+ const filmPanel=enableLooks&&<><h3>{tr("胶片模拟")}</h3>
    <div className="options grid2">{[['negative','暖调负片'],['chrome','冷调反转'],['silver','黑白银盐'],['','移除 LUT']].map(([kind,name])=><button key={kind} className={look?.name===name?'selected':''} onClick={()=>act('film',name,{kind})}>{tr(name)}</button>)}</div>
-   <button className="block" onClick={()=>cube.current?.click()}><ImagePlus/>{tr("载入 .cube")}</button>
-   <input ref={cube} type="file" hidden accept=".cube" onChange={async e=>{
-      const f=e.target.files?.[0];if(!f)return
-      e.target.value=''
-      const form=new FormData();form.append('file',f)
-      try{const result=await api('cube',form);if(active.current===doc)edit({look:result},'导入 LUT')}catch(e:any){E(e.message)}
-   }}/>
-   {look&&<><p className="help">{tr(look.name)}</p><Sl label={tr("胶片强度")} value={Math.round(look.strength*100)} min={0} max={100} unit="%" change={v=>draft('look',{...look,strength:v/100},'胶片强度')} finish={()=>flush('胶片强度')}/></>}
  </>
+ const lutPanel=<div className="lutControls">
+   <LutLibrary key={meta.id} current={look} report={E} notify={T} busy={W} apply={(next,title)=>{
+     if(active.current?.meta.id!==meta.id)return
+     if(active.current.rev!==doc.rev||writing.current){E('照片已更新，请从 LUT 库重新选择');return}
+     return edit({look:next},title)
+   }}/>
+   {look&&<>
+     <div className="line">
+       <span title={look.name}>{look.name}</span>
+       <button type="button" title={tr("移除 LUT")} aria-label={tr("移除 LUT")} onClick={()=>edit({look:null},'移除 LUT')}><XIcon/></button>
+     </div>
+     <Sl label="LUT 强度" value={Math.round(look.strength*100)} min={0} max={100} unit="%" change={v=>draft('look',{...look,strength:v/100},'LUT 强度')} finish={()=>flush('LUT 强度')}/>
+   </>}
+ </div>
  const scenes=scenesFor(doc)
  const interactive=(scene:Scene,scale=1)=><InteractiveCanvas scene={scene} key={meta.id+':'+scene.id}
    width={meta.w} height={meta.h} scale={scale} overlay={!!scene.overlay} lang={lang}
@@ -358,10 +379,10 @@ function App(){
    return <React.Fragment key={b.type+'-'+(b.bind||b.label||'')+'-'+i}>{node}</React.Fragment>
  })
  const panel=<>
- {tool==='调色'&&<>
-   <div className="tabs">{['智能','专业','预设'].map(t=><button className={tab===t?'selected':''} key={t} onClick={()=>A(t)}>{tr(t)}</button>)}</div>
-   {tab==='预设'?<>{filmPanel}<Presets doc={doc} apply={edit}/></>:<>
-    {tab!=='智能'&&<Histogram values={hist} meta={meta}/>}
+ {(tool==='智能面板'||tool==='调色')&&<>
+   <div className="tabs">{tabs.map(t=><button className={tab===t?'selected':''} key={t} onClick={()=>selectTab(t)}>{tr(t)}</button>)}</div>
+   {enableLooks&&tab==='预设'?<>{filmPanel}<Presets doc={doc} apply={edit}/></>:<>
+    {tab==='专业'&&<>{lutPanel}<Histogram values={hist} meta={meta}/></>}
     <div className="sectionTitle"><strong>{tab==='智能'?<><Sparkles/>{tr("智能面板")}</>:<><Settings2/>{tr("基础调色")}</>}</strong>
     <button title={tr("重置影调")} onClick={()=>edit({tone:neutral},'重置影调')}><RotateCcw/></button></div>
     {tab==='智能'?<>
@@ -442,15 +463,20 @@ function App(){
    <EditStatus docs={allDocs} items={queue.items} current={meta.id} choose={choosePhoto} disabled={!!job}/>
  </div>
  <div className="work">
-   <nav>{tools.map((name,i)=>{const Icon=icons[i];return <button className={tool===name?'on':''} key={i} onClick={()=>go(name)}><Icon/>{tr(name)}</button>})}</nav>
+   <nav>{tools.map(name=>{
+     const Icon=icons[name]
+     return <button key={name} aria-pressed={tool===name} aria-label={tr(name)} title={tr(name)} onClick={()=>go(name)}>
+       <Icon/>{tr(name==='智能面板'&&lang==='en'?'智能':name)}
+     </button>
+   })}</nav>
    <section className="viewer" ref={viewer}>
-    <Canvas frame={frame} renderScenes={scale=>tool==='调色'&&tab==='智能'&&pins&&scenes.filter(v=>v.overlay).map(v=>interactive(v,scale))} vectors={vectors} warpDiff={!!plan&&warpDiff} region={region} key={meta.id} doc={doc} act={act} tool={tool} mode={mode} overlay={overlay} size={size} showDiff={diff} selected={selected} select={I} prompts={prompts} setPrompts={G} focus={focus} compare={compare} setCompare={C} buttons={zoom} report={E} hist={H} busy={!!job} patch={preview}/>
+    <Canvas frame={frame} renderScenes={scale=>tool==='智能面板'&&pins&&scenes.filter(v=>v.overlay).map(v=>interactive(v,scale))} vectors={vectors} warpDiff={!!plan&&warpDiff} region={region} key={meta.id} doc={doc} act={act} tool={tool} mode={mode} overlay={overlay} size={size} showDiff={diff} selected={selected} select={I} prompts={prompts} setPrompts={G} focus={focus} compare={compare} setCompare={C} buttons={zoom} report={E} hist={H} busy={!!job} patch={preview}/>
     <LiveStatus activity={live.activity} trial={!!frame}/>
    </section>
-   <aside><Bridge viewer={viewer} follow={live.follow} toggleFollow={live.toggle} doc={doc} key={meta.id+panelKey} tool={tool} person={person} point={selected}
+   <aside ref={inspector}><Bridge viewer={viewer} follow={live.follow} toggleFollow={live.toggle} doc={doc} key={meta.id+panelKey} tool={tool} person={person} point={selected}
      portrait={tool==='修形'?portrait:[]}
      clearPreset={c=>setPortrait(old=>old===portrait?(c?old.filter(item=>item!==c):[]):old)}
-     region={region} report={E} show={()=>{go('调色');A('智能')}}/>
+     region={region} report={E} show={()=>go('智能面板')}/>
     <fieldset key={tool} disabled={!!job}
       onPointerDownCapture={({target})=>{
         draggingSlider.current=target instanceof HTMLInputElement&&target.type==='range'?{input:target,cancelled:false}:null

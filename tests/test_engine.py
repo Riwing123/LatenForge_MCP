@@ -248,6 +248,64 @@ def test_real_tile():
     assert filehash(Path(meta['path']))==meta['hash']
 
 
+def test_lut_folder_only_opens_project_directory(monkeypatch):
+    from app import looks
+    opened=[]
+    monkeypatch.setattr(os,'startfile',lambda path,mode:opened.append((path,mode)),raising=False)
+    looks.open_lut_directory()
+    assert opened==[(str(PROJECT/'luts'),'explore')]
+
+def test_project_luts_keep_sources_and_saved_looks(d,tmp_path):
+    from app import looks
+    source=tmp_path/'暖阳.CUBE'
+    raw=b'LUT_3D_SIZE 2\n1 0 0\n0 0 0\n1 1 0\n0 1 0\n1 0 1\n0 0 1\n1 1 1\n0 1 1\n'
+    source.write_bytes(raw)
+    with pytest.raises(ValueError):looks.import_cube('bad.png',raw)
+    with pytest.raises(ValueError):looks.import_cube('bad.cube',b'invalid')
+    first=looks.import_cube(str(source),raw)
+    asset=first['asset']
+    assert first['name']=='暖阳' and first['afterCustom']
+    saved=cmd(d,patch={'look':first})
+    before=render(saved,0)
+    with pytest.raises(ValueError):looks.manage_lut(asset,'    ')
+    with pytest.raises(ValueError):looks.manage_lut('../'+asset,None)
+    catalog=looks.manage_lut(asset,'晚霞')
+    duplicate=looks.import_cube('../copy.cube',b'TITLE "Same grid"\n'+raw)
+    assert duplicate=={**first,'name':'晚霞'} and looks.lut_catalog()==catalog
+    different=looks.import_cube('晚霞.cube',raw.replace(b'1 0 0',b'1 1 0',1))
+    assert different['name']=='晚霞 (2)'
+    with pytest.raises(ValueError):looks.manage_lut(different['asset'],'晚霞')
+    looks.manage_lut(different['asset'],None)
+    row,=[item for item in catalog['items'] if item['asset']==asset]
+    copy=Path(catalog['folder'])/row['filename']
+    assert copy.parent==PROJECT/'luts' and copy.read_bytes()==source.read_bytes()==raw
+    assert all(item['asset']!=asset for item in looks.manage_lut(asset,None)['items'])
+    restored=get(saved['meta']['id'])
+    assert restored['rev']==saved['rev'] and restored['state']['look']==first
+    assert np.array_equal(render(restored,0),before)
+    assert np.array_equal(tifffile.imread(export(restored,'tif')['path']),before)
+    assert copy.read_bytes()==source.read_bytes()==raw
+    assert looks.import_cube('again.cube',raw)['asset']==asset
+    assert sum(i['asset']==asset for i in looks.lut_catalog()['items'])==1
+    looks.manage_lut(asset,None)
+
+def test_imported_lut_grades_custom_output_and_keeps_legacy_order(d,monkeypatch):
+    from app import pixels,looks
+    raw=b'LUT_3D_SIZE 2\n1 0 0\n0 0 0\n1 1 0\n0 1 0\n1 0 1\n0 0 1\n1 1 1\n0 1 1\n'
+    look=looks.import_cube('red.cube',raw)
+    def paint(image,op,document):
+        image[:,:,0]=0
+        return image
+    monkeypatch.setattr(pixels,'execute_custom',paint)
+    d['state']['custom']={'hash':'0'*64,'params':{}}
+    current=clean_preview(d,{'look':look})
+    assert np.all(render(current,0)[:,:,0]==65535)
+    assert np.all(render(current,rect=(4,5,8,9))[:,:,0]==65535)
+    assert np.all(tifffile.imread(export(current,'tif')['path'])[:,:,0]==65535)
+    del look['afterCustom']
+    assert np.all(render(clean_preview(d,{'look':look}),0)[:,:,0]==0)
+    looks.manage_lut(look['asset'],None)
+
 def test_lut_identity_and_red_order(d):
     from app.looks import read_cube
     import itertools
