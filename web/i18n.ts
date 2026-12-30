@@ -8,6 +8,21 @@ export function setLanguage(next:Language){
 }
 document.documentElement.lang=lang==='zh'?'zh-CN':'en'
 const en:Record<string,string>={
+'查看已收起':'View hidden photos',
+'图库管理':'Manage library','底部胶卷':'Filmstrip','磁盘占用':'Storage','取消':'Cancel','多选':'Select','清空胶卷':'Clear filmstrip',
+'全选本页':'Select page','取消本页':'Deselect page','移除所选':'Remove','恢复所选':'Restore','从图库移除':'Remove from library','从胶卷移除':'Remove from filmstrip',
+'已移除':'Removed','已恢复':'Restored','胶卷范围':'Filmstrip filter','当前胶卷':'On filmstrip','已收起':'Hidden','没有收起的照片':'No hidden photos.',
+'胶卷为空。可从「已收起」恢复照片。':'The filmstrip is empty. Select Hidden to restore photos.',
+'点击照片即可恢复到胶卷并打开。':'Click a photo to restore and open it.',
+'仅移除目录索引。硬盘原片、胶卷和修图记录都会保留，重新索引目录即可找回。':'Only the folder index will change. Originals, the filmstrip and edit history stay intact. Reindex the folder to restore these entries.',
+'照片将收起到「已收起」，可随时恢复。硬盘原片、修图记录和导出文件都会保留。':'Restore these photos anytime from Hidden. Originals, edit history and exports stay intact.',
+'修图素材':'Editing assets','导入的原片副本':'Imported copies','已导出文件':'Exports','缓存':'Cache','其他工程文件':'Other project files',
+'当前工程占用':'Project size','刷新占用':'Refresh storage','正在统计…':'Calculating…','所在磁盘可用':'Free on disk',
+'仅统计当前工程目录，不含外部链接的原片。':'Only project files are counted. Linked originals outside the project are excluded.',
+'已跳过链接或无法读取的项目':'Skipped links or inaccessible items','可清理':'Reclaimable','清理缓存':'Clear cache','已清理':'Cleared','个文件':'files','释放':'Freed',
+'占用中或无法清理':'Busy or unavailable','缩略图、预览和分析缓存可按需重建。':'Thumbnails, previews and analysis data rebuild on demand.',
+'仅清理可重新生成的缩略图、预览和分析缓存。原片、修图记录及导出文件都会保留。下次打开照片可能稍慢。':'Only regenerable thumbnails, previews and analysis data will be cleared. Originals, edit history and exports stay intact. Photos may open more slowly next time.',
+'缓存目录不可用':'Cache folder unavailable','请确认清理缓存':'Confirm cache cleanup',
 '排队中':'Queued','修图完成，点击查看':'Edit complete. Click to view.',
 '选好后发送给 Codex':'Select, then send to Codex','补充要求（可选）':'Add details (optional)','取消选择':'Clear selection',
 '已绑定当前对话':'Linked to this chat','已绑定指定对话':'Linked to a chat','正在连接':'Connecting','未绑定对话 · 仅排队':'No chat linked · Queue only',

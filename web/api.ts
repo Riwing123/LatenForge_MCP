@@ -2,7 +2,7 @@ export type Point={x:number,y:number,dx:number,dy:number,r:number,name:string}
 export type Stroke={kind:'brush'|'polygon'|'path',radius:number,mode:'add'|'subtract',points:[number,number][],path?:string,opacity?:number}
 export type Mask={label:string,asset:string|null,feather:number,invert:boolean,strokes:Stroke[]}
 export type Layer={mask:Mask,name:string,enabled:boolean,opacity:number,color:string,rgb:string|null,mode:string}
-export type Meta={id:string,name:string,rev:number,w:number,h:number,raw:boolean,info:Record<string,any>}
+export type Meta={id:string,name:string,rev:number,w:number,h:number,raw:boolean,info:Record<string,any>,closed?:boolean}
 export type State={warp?:import('./Warp').Warp,look?:{asset:string,name:string,strength:number},tone:Record<string,number>,mask:Mask,points:Point[],layers:Layer[],panel:string,master:string,dt:any[],protection:any,custom:any}
 export type Doc={panelRev:number,panelText:string,schema:string,scenes:import('./InteractiveCanvas').Scene[],visual:string,meta:Meta,head:number,rev:number,paused:boolean,undo:boolean,redo:boolean,state:State,ui:any[]}
 export type Act=(op:string,title:string,extra?:Record<string,unknown>)=>Promise<void>

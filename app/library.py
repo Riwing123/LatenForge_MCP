@@ -2,14 +2,16 @@
 import os,hashlib,io
 from pathlib import Path
 from PIL import Image,ImageOps
-from .media import PROJECT,CACHE,RAW,TYPES,import_master,read_raw
-from .state import db,get,add,Conflict
+from .media import PROJECT,CACHE,RAW,TYPES,import_master,read_raw,io_lock
+from .state import db,get,add,filmstrip,Conflict
+from .storage import remember_legacy_thumbs
 
 with db(True) as c:
     c.executescript("""
     CREATE TABLE IF NOT EXISTS sources(id TEXT PRIMARY KEY, path TEXT UNIQUE, folder TEXT, name TEXT,
                                      ext TEXT, bytes INTEGER, modified INTEGER);
     CREATE INDEX IF NOT EXISTS by_folder ON sources(folder,name);
+    CREATE TABLE IF NOT EXISTS legacy_thumbs(name TEXT PRIMARY KEY, fingerprint TEXT NOT NULL);
     """)
 def scan(folder,recursive=False):
     root=Path(folder).resolve(strict=True)
@@ -48,6 +50,12 @@ def listing(q='',folder='',offset=0,limit=48):
         items=[dict(r) for r in c.execute('SELECT id,name,ext,folder,bytes,modified FROM sources '+where+
                 ' ORDER BY modified DESC,id LIMIT ? OFFSET ?',(*args,size,max(0,offset)))]
         return dict(items=items,total=total,folders=folders)
+def remove(ids):
+    """Forget only index entries. Never resolve or unlink their paths."""
+    with io_lock, db(True) as c:
+        remember_legacy_thumbs(c,ids)
+        return c.executemany('DELETE FROM sources WHERE id=?',[(key,) for key in ids]).rowcount
+
 def locate(key):
     with db() as c:r=c.execute('SELECT * FROM sources WHERE id=?',(key,)).fetchone()
     if not r:raise ValueError('图库项目不存在')
@@ -58,8 +66,13 @@ def locate(key):
     return p
 def thumb(key):
     p=locate(key)
-    dst=CACHE/(key+'-'+str(p.stat().st_mtime_ns)+'.jpg')
-    if dst.exists():return dst.read_bytes()
+    # Use a cache-only suffix so orphan thumbnails can be purged without
+    # classifying unregistered photographs as disposable.
+    dst=CACHE/(key+'-'+str(p.stat().st_mtime_ns)+'.thumb')
+    with io_lock:
+        if dst.exists():return dst.read_bytes()
+        legacy=dst.with_suffix('.jpg')
+        if legacy.exists():return legacy.read_bytes()
     src=io.BytesIO(read_raw(p,'thumbnail')) if p.suffix.lower() in RAW else p
     with Image.open(src) as im:
         im.draft('RGB',(320,320));im.thumbnail((320,320))
@@ -75,5 +88,7 @@ def select(key):
     from .media import filehash
     digest=filehash(src)[:20]
     with db() as c:linked=c.execute('SELECT id FROM docs WHERE id=?',(digest,)).fetchone()
-    if linked:return get(digest)
+    if linked:
+        filmstrip([digest],True)
+        return get(digest)
     return get(add(import_master(src)))

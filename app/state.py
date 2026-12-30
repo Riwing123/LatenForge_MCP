@@ -200,6 +200,7 @@ def db(write=False):
 with db(True) as c:
     c.executescript("""
     CREATE TABLE IF NOT EXISTS docs(id TEXT PRIMARY KEY, metadata TEXT, head INTEGER, rev INTEGER, redo TEXT, paused INTEGER);
+    CREATE TABLE IF NOT EXISTS closed_docs(doc TEXT PRIMARY KEY REFERENCES docs(id));
     CREATE TABLE IF NOT EXISTS revisions(id INTEGER PRIMARY KEY, doc TEXT, parent INTEGER, at REAL, author TEXT, title TEXT, state TEXT);
     CREATE INDEX IF NOT EXISTS rev_doc ON revisions(doc,id DESC);
     CREATE TABLE IF NOT EXISTS panels(doc TEXT PRIMARY KEY, scope TEXT, seq INTEGER, content TEXT);
@@ -218,10 +219,21 @@ def add(meta):
             head=c.execute('INSERT INTO revisions(doc,parent,at,author,title,state) VALUES(?,?,?,?,?,?)',
                 (doc,None,time.time(),'local','导入原片',dump(state))).lastrowid
             c.execute('INSERT INTO docs VALUES(?,?,?,0,?,0)',(doc,dump(meta),head,'[]'))
+        c.execute('DELETE FROM closed_docs WHERE doc=?',(doc,))
     return doc
 def catalog():
     with db() as c:
-        return [dict(json.loads(row[0]),rev=row[1]) for row in c.execute('SELECT metadata,rev FROM docs ORDER BY rowid')]
+        # Keep every project document accessible to the SDK and the restore list.
+        return [dict(json.loads(row[0]),rev=row[1],closed=bool(row[2])) for row in c.execute(
+            'SELECT metadata,rev,doc IS NOT NULL FROM docs LEFT JOIN closed_docs ON doc=id ORDER BY docs.rowid')]
+
+def filmstrip(ids,visible):
+    # Clear only the IDs the user confirmed, leaving concurrent imports alone.
+    sql=('DELETE FROM closed_docs WHERE doc=?' if visible else
+         'INSERT OR IGNORE INTO closed_docs(doc) SELECT id FROM docs WHERE id=?')
+    with db(True) as c:
+        return c.executemany(sql,[(key,) for key in ids]).rowcount
+
 def get(doc,rev_id=None):
     with db() as c:
         r=c.execute('SELECT * FROM docs WHERE id=?',(doc,)).fetchone()

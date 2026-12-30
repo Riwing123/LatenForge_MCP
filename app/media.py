@@ -54,7 +54,7 @@ def proxy(key,edge=1600):
         if not p.exists():
             out=cv.resize(src,size_fit(w,h,edge),interpolation=cv.INTER_AREA)
             tmp=p.with_suffix('.tmp.npy');np.save(tmp,out);os.replace(tmp,p)
-    return np.load(p,mmap_mode='r',allow_pickle=False)
+        return np.load(p,mmap_mode='r',allow_pickle=False)
 def public_metadata(p):
     with Image.open(p) as im:
         e=im.getexif()
@@ -102,7 +102,8 @@ def read_raw(p,mode='inspect',rect=None):
             return cv.imencode('.jpg',t.data[:,:,::-1])[1].tobytes()
         if mode=='unpack':
             tmp=CACHE/f'{filehash(p)}.raw.npy'
-            if not tmp.exists(): np.save(tmp,raw.raw_image)
+            with io_lock:
+                if not tmp.exists(): np.save(tmp,raw.raw_image)
             return {'buffer':str(tmp),'shape':raw.raw_image.shape,'dtype':str(raw.raw_image.dtype)}
         frame=raw.raw_image_visible
         if mode=='sample':

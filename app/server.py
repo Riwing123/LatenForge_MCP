@@ -4,14 +4,16 @@ from fastapi.responses import FileResponse,JSONResponse,Response
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.concurrency import run_in_threadpool
+from pydantic import BaseModel,ConfigDict,Field,StringConstraints
+from typing import Annotated
 from xml.etree.ElementTree import ParseError
 import asyncio,os,secrets,logging,shutil,uuid,json
 from .live import Live,Progress
 from .media import ROOT,PROJECT,OBJECTS,CACHE,EXPORT,RAW,TYPES,Path,cv,np,encode,import_master,read_raw,proxy,put,decode,rawpy,size_fit
-from .state import get,catalog,add,history,Conflict
+from .state import get,catalog,add,history,filmstrip,Conflict
 from .pixels import render,big_lock,export
 from .actions import apply,clean_preview
-from . import vision,darktable,library,compute,inference,warp
+from . import vision,darktable,library,compute,inference,warp,storage
 
 PORT=int(os.getenv('PHOTOCORE_PORT','7926'))
 HOSTS=[f'127.0.0.1:{PORT}',f'localhost:{PORT}']
@@ -105,6 +107,36 @@ from .channels import routes
 app.include_router(routes(push,live))
 @app.get('/api/docs')
 def docs():return catalog()
+
+class Selection(BaseModel):
+    model_config=ConfigDict(extra='forbid',strict=True)
+    ids:list[Annotated[str,StringConstraints(pattern=r'^[a-f0-9]{32}$')]]=Field(min_length=1)
+
+class StripSelection(BaseModel):
+    model_config=ConfigDict(extra='forbid',strict=True)
+    ids:list[Annotated[str,StringConstraints(pattern=r'^[a-f0-9]{20}$')]]=Field(min_length=1)
+    visible:bool
+
+@app.post('/api/filmstrip')
+async def update_filmstrip(body:StripSelection):
+    changed=await run_in_threadpool(filmstrip,body.ids,body.visible)
+    if changed:await push({'event':'library'})
+    return dict(changed=changed)
+
+@app.get('/api/storage')
+def storage_usage():return storage.usage()
+
+@app.post('/api/storage/clear-cache')
+def cleanup(body:dict):
+    if set(body)!={'confirm'} or body['confirm'] is not True:raise ValueError('请确认清理缓存')
+    return storage.clear_cache()
+
+@app.post('/api/catalog/remove')
+async def remove_sources(body:Selection):
+    changed=await run_in_threadpool(library.remove,body.ids)
+    if changed:await push({'event':'catalog'})
+    return dict(changed=changed)
+
 @app.get('/api/catalog')
 def sources(q:str='',folder:str='',offset:int=0,limit:int=48):return library.listing(q,folder,offset,limit)
 @app.get('/api/catalog/thumb/{key}')
@@ -112,7 +144,9 @@ def preview_file(key:str):return Response(library.thumb(key),media_type='image/j
 @app.post('/api/catalog/index')
 async def scan(body:dict,request:Request):
     if request.state.actor!='agent':raise HTTPException(403)
-    return await run_in_threadpool(library.scan,body['folder'],body.get('recursive',False))
+    result=await run_in_threadpool(library.scan,body['folder'],body.get('recursive',False))
+    await push({'event':'catalog'})
+    return result
 @app.post('/api/catalog/open/{key}',dependencies=[Depends(follow)])
 async def select_source(key:str,request:Request):
     d=await run_in_threadpool(library.select,key)

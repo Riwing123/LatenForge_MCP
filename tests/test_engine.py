@@ -177,6 +177,106 @@ def test_codex_panel_for_link_catalog_and_existing_doc(tmp_path,monkeypatch):
         assert 'codexPanel' not in bridge.pc_link(str(photo))
         assert 'codexPanel' not in bridge.pc_open(source['id'])
 
+def test_catalog_removal_and_recoverable_filmstrip(tmp_path):
+    from fastapi.testclient import TestClient
+    from app import library,server
+    for n in range(3):
+        tifffile.imwrite(tmp_path/f'item-{n}.tif',np.full((64,64,3),n+50,dtype='uint8'),photometric='rgb')
+    originals={p:p.read_bytes() for p in tmp_path.iterdir()}
+    library.scan(tmp_path)
+    rows=library.listing(folder=str(tmp_path))['items']
+    keys=[r['id'] for r in rows]
+    assert len(keys)==3
+    docs=[library.select(k) for k in keys]
+    ids=[d['meta']['id'] for d in docs]
+    edited=cmd(docs[0],patch={'tone':{'ev':.6}})
+    before=history(ids[0])
+    with TestClient(server.app,base_url=server.live.url,headers={'X-PC':'1'}) as client:
+        client.cookies.set('pc'+str(server.PORT),server.COOKIE)
+        def closed():
+            return {r['id'] for r in client.get('/api/docs').json() if r['closed'] and r['id'] in ids}
+        def strip(keys,visible=False):
+            return client.post('/api/filmstrip',json=dict(ids=keys,visible=visible)).json()['changed']
+        assert client.post('/api/catalog/remove',json={'ids':[keys[0],'bad-id']}).status_code==422
+        assert client.post('/api/filmstrip',json={'ids':[],'visible':False}).status_code==422
+        assert client.post('/api/catalog/remove',json={'ids':keys[:2]}).json()=={'changed':2}
+        assert library.listing(folder=str(tmp_path))['total']==1 and not closed()
+        assert strip(ids[:2])==2 and closed()==set(ids[:2])
+        assert strip(ids)==1 and closed()==set(ids)
+        assert strip(ids[:1],True)==1 and closed()==set(ids[1:])
+        assert library.select(keys[-1])['meta']['id']==ids[-1] and closed()=={ids[1]}
+        add(docs[1]['meta'])
+        assert not closed()
+    assert history(ids[0])==before and get(ids[0])['head']==edited['head']
+    assert get(ids[0])['state']['tone']['ev']==.6
+    assert all(p.read_bytes()==v for p,v in originals.items())
+
+def test_storage_cleanup_only_recognized_cache(tmp_path,monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import library,server,storage
+    project=tmp_path/'Storage.pcore'
+    cache=project/'cache'
+    cache.mkdir(parents=True)
+    monkeypatch.setattr(storage,'PROJECT',project)
+    monkeypatch.setattr(storage,'CACHE',cache)
+    for key in ('d','e','f'):
+        tifffile.imwrite(tmp_path/(key+'.tif'),np.full((64,64,3),ord(key),dtype='uint8'),photometric='rgb')
+    library.scan(tmp_path)
+    rows=library.listing(folder=str(tmp_path))['items']
+    source,legacy,reused=[cache/(row['id']+'-'+str(row['modified'])+'.jpg') for row in rows]
+    add(dict(id=uuid.uuid4().hex,master=put(np.zeros((20,20,3),'uint16')),path=str(source)))
+    protected=[source,cache/'original.ARW',cache/'example.jpg',cache/('c'*64+'.tmp.npy'),cache/('c'*32+'-222.jpg'),
+               cache/'worker'/('d'*64+'.1600.npy'),project/'exports'/'print.jpg',
+               project/'objects'/('e'*64+'.npy'),project/'originals'/'upload.png',project/'project.sqlite']
+    for p in protected:
+        p.parent.mkdir(exist_ok=True)
+        p.write_bytes(b'keep')
+    hardlink=cache/('f'*32+'-99.thumb')
+    hardlink.hardlink_to(protected[2])
+    protected.append(hardlink)
+    generated=[cache/('b'*64+'.'+suffix) for suffix in ['1200.npy','raw.npy','face.json','pose.json','hq1.npz']]
+    generated.append(cache/('c'*32+'-222.thumb'))
+    generated.append(legacy)
+    for p in generated:p.write_bytes(b'derived')
+    with TestClient(server.app,base_url=server.live.url,headers={'X-PC':'1'}) as client:
+        client.cookies.set('pc'+str(server.PORT),server.COOKIE)
+        info=client.get('/api/storage').json()
+        assert info['reclaimable']==49 and info['count']==7
+        assert info['total']==sum(info['sizes'].values()) and info['sizes']['exports']==4
+        # Clearing the catalog first should keep verified thumbnails cleanable
+        # without trusting a different file subsequently placed at the same path.
+        reused.write_bytes(b'old thumbnail')
+        assert client.post('/api/catalog/remove',json={'ids':[r['id'] for r in rows]}).json()=={'changed':3}
+        assert legacy.read_bytes()==b'derived' and reused.read_bytes()==b'old thumbnail'
+        reused.write_bytes(b'keep')
+        protected.append(reused)
+        assert client.get('/api/storage').json()['reclaimable']==49
+        def clear(**kw):return client.post('/api/storage/clear-cache',json=kw)
+        assert clear(confirm=True,path=str(protected[0])).status_code==400
+        assert clear(confirm=False).status_code==400 and all(p.exists() for p in generated)
+        assert clear(confirm=True).json()==dict(removed=7,freed=49,skipped=0)
+        assert clear(confirm=True).json()['removed']==0
+        assert client.get('/api/storage').json()['reclaimable']==0
+    assert all(p.read_bytes()==b'keep' for p in protected)
+    assert all(not p.exists() for p in generated)
+
+def test_storage_skips_busy_cache_and_wrong_root(tmp_path,monkeypatch):
+    from app import storage
+    cache=tmp_path/'cache'
+    cache.mkdir()
+    busy=cache/('1'*64+'.1024.npy')
+    busy.write_bytes(b'active')
+    monkeypatch.setattr(storage,'CACHE',cache)
+    with pytest.raises(ValueError):storage.clear_cache()
+    monkeypatch.setattr(storage,'PROJECT',tmp_path)
+    unlink=Path.unlink
+    def locked(path,*args,**kw):
+        if path==busy:raise PermissionError('busy')
+        return unlink(path,*args,**kw)
+    monkeypatch.setattr(Path,'unlink',locked)
+    assert storage.clear_cache()==dict(removed=0,freed=0,skipped=1)
+    assert busy.read_bytes()==b'active'
+
 def test_catalog_and_stale(d):
     from app import library
     folder=sandbox/'Samples'

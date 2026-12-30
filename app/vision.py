@@ -1,7 +1,7 @@
 """Local inference. Keep heavy imports off the interactive path."""
 import hashlib, threading, json
 from functools import lru_cache
-from .media import ROOT,CACHE,put,proxy,cv,np,Path
+from .media import ROOT,CACHE,put,proxy,cv,np,Path,io_lock
 
 MODELS=ROOT/'models'
 mutex=threading.Lock()
@@ -15,8 +15,9 @@ def embedding(key):
     import uuid
     path=CACHE/(key+'.hq1.npz')
     image=proxy(key,1024)
-    if path.exists():
-        with np.load(path,allow_pickle=False) as cache:return image.shape[:2],cache['feat'],cache['extra']
+    with io_lock:
+        if path.exists():
+            with np.load(path,allow_pickle=False) as cache:return image.shape[:2],cache['feat'],cache['extra']
     im=(image>>8).astype('float32')
     data=session('encoder').run(None,{'input_image':im})
     first,extra=data[0],np.stack(data[1:])
@@ -106,7 +107,8 @@ def mp_data(key,task,part='person'):
 
 def landmarks(key,kind):
     target=CACHE/(key+'.'+kind+'.json')
-    if target.exists():return json.loads(target.read_text())
+    with io_lock:
+        if target.exists():return json.loads(target.read_text())
     result=mp_data(key,kind)
     if result:
         import uuid

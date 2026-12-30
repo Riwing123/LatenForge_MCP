@@ -51,7 +51,9 @@ function App(){
  const deferred=useRef<Doc|null>(null),[pins,togglePins]=useState(true)
  const cube=useRef<HTMLInputElement>(null)
  const [library,showLibrary]=useState(false)
- const [docs,setDocs]=useState<Meta[]>([]),[doc,D]=useState<Doc|null>(null),[err,E]=useState(''),[online,N]=useState(false)
+ const [allDocs,setDocs]=useState<Meta[]>([]),[doc,D]=useState<Doc|null>(null),[err,E]=useState(''),[online,N]=useState(false)
+ const docs=allDocs.filter(row=>!row.closed)
+ const listVersion=useRef(0),[catalogVersion,catalogChanged]=useState(0)
  const [tool,Q]=useState<Tool>('调色'),[tab,A]=useState('智能'),[mode,M]=useState<any>('pan'),[size,F]=useState(75)
  const [prompts,G]=useState<Prompts>([]),[overlay,O]=useState(false),[selected,I]=useState(0),[focus,J]=useState(0)
  const [vectors,showVectors]=useState(false),[warpDiff,showWarpDiff]=useState(false),[region,focusRegion]=useState<Region|null>(null)
@@ -104,7 +106,22 @@ function App(){
   if(!editing||old?.visual!==d.visual)clear()
  }
  async function list(){
-  const rows=await api('docs');setDocs(rows)
+  const version=++listVersion.current
+  const all:Meta[]=await api('docs')
+  if(version!==listVersion.current)return
+  setDocs(all)
+  const rows=all.filter(row=>!row.closed)
+  const closed=(id?:string)=>!!id&&all.some(row=>row.id===id&&row.closed)
+  if(closed(requested.current)){
+    sequence.current++;requested.current='';guard.current=undefined
+  }
+  if(closed(active.current?.meta.id)){
+    active.current=null;deferred.current=null;clear();D(null);resetPortrait();G([]);X(false);Z(null);T('')
+    localStorage.removeItem('photocore.doc')
+    const url=new URL(location.href)
+    url.searchParams.delete('doc')
+    window.history.replaceState(null,'',url)
+  }
   if(!requested.current&&!active.current&&rows.length){
     const target=new URLSearchParams(location.search).get('doc')
     const last=localStorage.getItem('photocore.doc')
@@ -123,6 +140,9 @@ function App(){
  }
  async function choosePhoto(id:string){
    const unread=queue.items.get(id)?.unread
+   if(allDocs.some(row=>row.id===id&&row.closed)){
+     try{await api('filmstrip',{ids:[id],visible:true})}catch(e:any){E(e.message);return}
+   }
    const d=await open(id)
    if(!d)return
    if(unread&&(d.state.warp||d.state.custom||d.scenes.length||d.ui.some(b=>b.type==='Portrait'&&b.bind))){
@@ -144,6 +164,7 @@ function App(){
       const m=JSON.parse(e.data)
       if(m.event==='activity'){live.receive(m,open);return}
       if(m.event==='library')list().catch(e=>E(e.message))
+      if(m.event==='catalog')catalogChanged(v=>v+1)
       if(m.event==='inbox'||m.event==='doc')queue.refresh()
       if((requested.current||active.current?.meta.id)!==m.doc)return
       if(requested.current&&active.current?.meta.id!==m.doc){
@@ -241,11 +262,14 @@ function App(){
   <input ref={file} type="file" multiple hidden accept=".arw,.cr2,.dng,.cr3,.nef,.jpg,.jpeg,.tiff,.tif,.webp,.png,.raf,.orf" onChange={e=>upload(e.target.files)}/>
   <input ref={patch} hidden type="file" accept="image/jpeg,image/png,image/tiff" onChange={e=>upload(e.target.files,true)}/>
  </header>
- const notices=<>{library&&<Library choose={d=>{showLibrary(false);setDoc(d);queue.seen(d.meta.id,d.rev).catch(e=>E(e.message));list()}} close={()=>showLibrary(false)} upload={()=>file.current?.click()}/>}{exp&&<><div className="backdrop" onClick={()=>X(false)}/><div className="menu">
+ const notices=<>{library&&<Library docs={allDocs} catalogVersion={catalogVersion} refresh={list}
+   choose={d=>{showLibrary(false);setDoc(d);queue.seen(d.meta.id,d.rev).catch(e=>E(e.message));list().catch(e=>E(e.message))}}
+   close={()=>showLibrary(false)} upload={()=>file.current?.click()}/>}{exp&&<><div className="backdrop" onClick={()=>X(false)}/><div className="menu">
    <h3>{tr("导出当前版本")}</h3>{[['jpg','JPEG','分享用 · sRGB'],['png','PNG','RGB 16 位'],['tif','TIFF','16 位 · 嵌入 ICC'],['cutout','透明抠图','PNG · 当前选区'],['alpha','蒙版','灰度 PNG 16 位']].map(([k,n,t])=><button key={k} onClick={()=>output(k)}>{tr(n)}<small>{tr(t)}</small></button>)}
   </div></>}
   {(err||note||download)&&<div className="toast" role="status">{tr(err||note)||(download&&<a href={'/api/files/'+encodeURIComponent(download.name)} download title={download.path}>{tr("已保存 ")}{download.name}{tr(" · 下载副本")}</a>)}<button title={tr("关闭提示")} onClick={()=>{E('');T('');Z(null)}}><XIcon/></button></div>}</>
- if(!doc)return <>{head}<div className="empty"><img width="52" src="/assets/aperture.svg" alt="Latent Forge"/><h2>{tr("打开照片开始编辑")}</h2><p>{tr("支持 JPEG、TIFF、PNG 与相机 RAW")}</p><button className="primary" disabled={!!job} onClick={()=>file.current?.click()}>{tr(job||'从本机导入')}</button><button onClick={()=>showLibrary(true)}>{tr("本地图库")}</button></div><LiveStatus activity={live.activity}/>{notices}</>
+ if(!doc)return <>{notices}{head}<EditStatus docs={allDocs} items={queue.items} current="" choose={choosePhoto} disabled={!!job}/>
+   <div className="empty"><img width="52" src="/assets/aperture.svg" alt="Latent Forge"/><h2>{tr("打开照片开始编辑")}</h2><p>{tr("支持 JPEG、TIFF、PNG 与相机 RAW")}</p><button className="primary" disabled={!!job} onClick={()=>file.current?.click()}>{tr(job||'从本机导入')}</button><button onClick={()=>showLibrary(true)}>{tr("本地图库")}</button></div><LiveStatus activity={live.activity}/></>
  const {meta,state:s}=doc,tone={...s.tone,...preview.tone},mask={...s.mask,...preview.mask},pts:Point[]=preview.points||s.points,point=pts[selected],layers=preview.layers||s.layers
  const plan:Warp|undefined=preview.warp||s.warp
  const countPins=s.points.length+(plan?.controls.reduce((count,c)=>count+c.pulls.length,0)||0)
@@ -411,9 +435,9 @@ function App(){
    <button className="block" onClick={()=>act('reset','恢复初始照片')}>{tr("还原初始状态")}</button>
  </>}
  </>
- return <main onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(!job)upload(e.dataTransfer.files)}}>
+ return <>{notices}<main onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(!job)upload(e.dataTransfer.files)}}>
  <div className="studioTop">{head}
-   <EditStatus docs={docs} items={queue.items} current={meta.id} choose={choosePhoto} disabled={!!job}/>
+   <EditStatus docs={allDocs} items={queue.items} current={meta.id} choose={choosePhoto} disabled={!!job}/>
  </div>
  <div className="work">
    <nav>{tools.map((name,i)=>{const Icon=icons[i];return <button className={tool===name?'on':''} key={i} onClick={()=>go(name)}><Icon/>{tr(name)}</button>})}</nav>
@@ -442,7 +466,6 @@ function App(){
   <button onClick={()=>cycle(1)} disabled={!!job} title={tr("下一张")}><ChevronRight/></button>
   <div className="summary"><span>{meta.name}</span><small>{lang==='zh'?countLayers+' 图层 · '+countPins+' 控制点':countLayers+' layer'+(countLayers===1?'':'s')+' · '+countPins+' pin'+(countPins===1?'':'s')}{tr(s.protection?' · 已锁定':'')}</small></div>
  </footer>
- {notices}
- </main>
+ </main></>
 }
 createRoot(document.getElementById('root')!).render(<App/>)
