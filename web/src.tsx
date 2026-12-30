@@ -12,6 +12,7 @@ import {lang,tr,setLanguage} from './i18n'
 import {Aperture,SlidersHorizontal,Brush,ScanFace,Layers3,History,Camera,Undo2,Redo2,Download,ImagePlus,Pause,Play,ChevronLeft,ChevronRight,Sparkles,RefreshCcw,Lock,Unlock,Plus,Minus,Hand,X as XIcon,Eye,EyeOff,Trash2,Check,ChevronDown,ChevronUp,ArrowUp,ArrowDown,Sun,Focus,PenLine,Blend,RotateCcw,Clapperboard,Scan,MousePointer2,Image as Picture,SwitchCamera,Clock3,ArrowRight,Expand,Move,Settings2,Palette,Grid2X2,BrainCircuit} from 'lucide-react'
 import {Act,api,Doc,Meta,Point,Tool,tools,toneLabels,neutral,presets,hasMask,panelKey} from './api'
 import {Library} from './Library'
+import {ExportDialog} from './ExportDialog'
 import {Canvas,Prompts} from './Canvas'
 const icons=[SlidersHorizontal,Brush,ScanFace,Layers3,Aperture,History]
 import {Sl} from './Slider'
@@ -232,7 +233,7 @@ function App(){
  function cycle(dir:number){if(!job&&docs.length)choosePhoto(docs[(index+dir+docs.length)%docs.length].id)}
  useEffect(()=>{
     const key=(e:KeyboardEvent)=>{
-      if(library)return
+      if(library||exp)return
       if(e.key==='Escape'){
         X(false);E('');Z(null);C(false)
         if(draggingSlider.current)draggingSlider.current.cancelled=true
@@ -257,16 +258,17 @@ function App(){
    <button disabled={!doc?.redo||!!job} onClick={()=>act('redo','重做')} title={tr("重做 (Ctrl Shift Z)")}><Redo2/></button>
    <button title={tr(doc?.paused?'恢复 Agent 写入':'暂停 Agent 写入并接管')} className="take" disabled={!doc||!!job} onClick={()=>act('pause','接管')} >{doc?.paused?<Play/>:<Pause/>}<span>{tr(doc?.paused?'恢复':'接管')}</span></button>
    <button title={tr("导入照片")} disabled={!!job} onClick={()=>file.current?.click()}><ImagePlus/><span>{tr("导入")}</span></button>
-   <button className="primary" disabled={!doc||!!job} onClick={()=>X(!exp)}><Download/>{tr("导出")}</button>
+   <button className="primary" disabled={!doc||!!job||!!Object.keys(preview).length}
+     onClick={()=>{E('');T('');Z(null);X(true)}}><Download/>{tr("导出")}</button>
   </div>
   <input ref={file} type="file" multiple hidden accept=".arw,.cr2,.dng,.cr3,.nef,.jpg,.jpeg,.tiff,.tif,.webp,.png,.raf,.orf" onChange={e=>upload(e.target.files)}/>
   <input ref={patch} hidden type="file" accept="image/jpeg,image/png,image/tiff" onChange={e=>upload(e.target.files,true)}/>
  </header>
  const notices=<>{library&&<Library docs={allDocs} catalogVersion={catalogVersion} refresh={list}
    choose={d=>{showLibrary(false);setDoc(d);queue.seen(d.meta.id,d.rev).catch(e=>E(e.message));list().catch(e=>E(e.message))}}
-   close={()=>showLibrary(false)} upload={()=>file.current?.click()}/>}{exp&&<><div className="backdrop" onClick={()=>X(false)}/><div className="menu">
-   <h3>{tr("导出当前版本")}</h3>{[['jpg','JPEG','分享用 · sRGB'],['png','PNG','RGB 16 位'],['tif','TIFF','16 位 · 嵌入 ICC'],['cutout','透明抠图','PNG · 当前选区'],['alpha','蒙版','灰度 PNG 16 位']].map(([k,n,t])=><button key={k} onClick={()=>output(k)}>{tr(n)}<small>{tr(t)}</small></button>)}
-  </div></>}
+   close={()=>showLibrary(false)} upload={()=>file.current?.click()}/>}
+  {exp&&doc&&<ExportDialog key={doc.meta.id} doc={doc} setJob={W} close={()=>X(false)}
+    done={result=>{X(false);Z(result)}}/>}
   {(err||note||download)&&<div className="toast" role="status">{tr(err||note)||(download&&<a href={'/api/files/'+encodeURIComponent(download.name)} download title={download.path}>{tr("已保存 ")}{download.name}{tr(" · 下载副本")}</a>)}<button title={tr("关闭提示")} onClick={()=>{E('');T('');Z(null)}}><XIcon/></button></div>}</>
  if(!doc)return <>{notices}{head}<EditStatus docs={allDocs} items={queue.items} current="" choose={choosePhoto} disabled={!!job}/>
    <div className="empty"><img width="52" src="/assets/aperture.svg" alt="Latent Forge"/><h2>{tr("打开照片开始编辑")}</h2><p>{tr("支持 JPEG、TIFF、PNG 与相机 RAW")}</p><button className="primary" disabled={!!job} onClick={()=>file.current?.click()}>{tr(job||'从本机导入')}</button><button onClick={()=>showLibrary(true)}>{tr("本地图库")}</button></div><LiveStatus activity={live.activity}/></>

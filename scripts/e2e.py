@@ -125,7 +125,7 @@ with sync_playwright() as pw:
         commit('琥珀')
         p.wait_for_timeout(700);shot('film')
         step('历史');p.locator('.revision').first.wait_for()
-        step('导出');p.locator('.menu button').first.click()
+        step('导出');p.locator('.exportBox button[type=submit]').click()
         p.locator('.toast a').wait_for()
         step('调色');p.get_by_title('下一张').click()
         expect(p.locator('.source')).to_contain_text(s.docs()[1]['name'])

@@ -96,6 +96,8 @@ print(tile.shape, tile.dtype)
 
 ## Local data
 
+**Export** previews a saved revision and writes a new JPEG, PNG, TIFF, WebP or PSD in the project's `exports` directory. Choose dimensions, resampling, print resolution, profile and format-specific settings. Layered PSD preserves pixel layers and their masks, visibility, opacity and blend modes. Development, tone, warps and custom operations render into the base layer. An optional hidden original contains the imported RGB image. It is off by default.
+
 Open **Library** to manage indexed folders, the filmstrip and storage. Removing folder entries only changes the index. Clearing the filmstrip hides the photos. Restore them under **Filmstrip → Hidden**. **Storage** shows project usage and lets you clear regenerable cache files. Original photos, edits and exports remain intact.
 
 The server listens on loopback. The source distribution excludes your projects, original photos, model weights, event queue, and credentials. Back up linked originals separately. Custom Python operations run with your account privileges, so only run code you’ve reviewed.

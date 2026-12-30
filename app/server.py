@@ -287,8 +287,20 @@ def prepare(doc:str,body:dict,request:Request):
     if request.state.actor!='agent':raise HTTPException(403)
     from .bundle import prepare as make_bundle
     return make_bundle(get(doc),body['base'],body.get('rect'),int(body.get('padding',128)))
+class ExportRequest(BaseModel):
+    model_config=ConfigDict(extra='forbid',strict=True)
+    format:str
+    head:int|None=Field(None,ge=1)
+    options:dict|None=None
+
+@app.post('/api/export-preview/{doc}')
+def export_preview(doc:str,body:ExportRequest):
+    from .exporting import proof
+    data,mime,size=proof(get(doc,body.head),body.format,body.options)
+    return Response(data,media_type=mime,headers={'X-Estimated-Bytes':str(size)})
+
 @app.post('/api/export/{doc}',dependencies=[Depends(follow)])
-def output(doc:str,body:dict):return export(get(doc,body.get('head')),body['format'])
+def output(doc:str,body:ExportRequest):return export(get(doc,body.head),body.format,body.options)
 @app.get('/api/files/{name}')
 def download(name:str):
     if not name or Path(name).name!=name or ':' in name or not (EXPORT/name).is_file():raise HTTPException(404)

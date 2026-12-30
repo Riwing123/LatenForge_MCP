@@ -18,13 +18,17 @@ window.addEventListener('hashchange',()=>{
  panelKey=key
  window.dispatchEvent(new Event('pc-panel'))
 })
-export async function api(path:string,body?:any,binary=false,signal?:AbortSignal):Promise<any>{
+export async function request(path:string,body?:any,signal?:AbortSignal){
  const form=body instanceof FormData
  const headers:Record<string,string>={'x-pc':'1'}
  if(panelKey&&path.startsWith('bridge/'))headers['x-pc-panel']=panelKey
  if(!form&&body)headers['Content-Type']='application/json'
  const r=await fetch('/api/'+path,{method:body?'POST':'GET',headers,body:body?(form?body:JSON.stringify(body)):undefined,signal})
  if(!r.ok){const e=await r.json().catch(()=>({}));throw Error(e.error||e.detail||'本地服务暂不可用')}
+ return r
+}
+export async function api(path:string,body?:any,binary=false,signal?:AbortSignal):Promise<any>{
+ const r=await request(path,body,signal)
  return binary?r.blob():r.json()
 }
 export function hasMask(m:Mask){return !!m.asset||m.strokes.length>0||m.invert}

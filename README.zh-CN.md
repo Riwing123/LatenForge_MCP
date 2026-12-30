@@ -73,6 +73,7 @@ Windows x64 需要 Python 3.12 和 py 启动器、Node.js 22.12 以上或 24、n
 
 ## 工具
 
+- **[导出为](docs/guide.zh-CN.md#导出为)** 可预览导出效果、调整尺寸与品质，支持 JPEG、PNG、TIFF、WebP 和 8/16 位分层 PSD。
 - **[图库管理](docs/guide.zh-CN.md#图库与磁盘)** 可批量移除目录索引、收起和恢复胶卷照片、查看磁盘占用及清理可重建缓存。硬盘原片和编辑历史均保留。
 - **显影与调色** 支持 darktable、独立 LibRaw 传感器读取、胶片风格和 3D LUT。
 - **蒙版与合成** 支持 HQ-SAM、ViTMatte、点选和手绘、像素锁定、局部素材导入与无损对比。

@@ -127,7 +127,10 @@ class Studio:
         with open(path,'rb') as f:
             asset=self.request('upload?patch=true',files={'file':(Path(path).name,f)})['asset']
         return self.edit(doc,base,'patch',title,rect=rect,asset=asset,resize=resize)
-    def export(self,doc,fmt='tif',head=None):return self.request('export/'+doc,dict(format=fmt,head=head))
+    def export(self,doc,fmt='tif',head=None,options=None):
+        body=dict(format=fmt,head=head)
+        if options is not None:body['options']=options
+        return self.request('export/'+doc,body)
     def install(self,doc,base,script,params,panel):
         """Only call this on locally reviewed Python. Worker has ordinary user rights."""
         data=Path(script).read_bytes()

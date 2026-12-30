@@ -8,6 +8,9 @@ export function setLanguage(next:Language){
 }
 document.documentElement.lang=lang==='zh'?'zh-CN':'en'
 const en:Record<string,string>={
+'请先建立选区':'Make a selection first.','请检查导出参数':'Check your export options.','请输入有效的文件名，不含路径或结尾空格':'Enter a filename without paths or trailing spaces.',
+'超出 PSD 尺寸或图层限制':'PSD size or layer limit exceeded.','PSD 超过 2 GB，请缩小尺寸、改用 8 位或合并图层':'PSD exceeds 2 GB. Reduce size, use 8-bit or flatten layers.',
+'导出尺寸过大，请缩小尺寸':'Reduce the output dimensions.','导出目录不可用':'The export directory is unavailable.','同名文件过多，请修改文件名':'Too many duplicates. Choose another filename.',
 '查看已收起':'View hidden photos',
 '图库管理':'Manage library','底部胶卷':'Filmstrip','磁盘占用':'Storage','取消':'Cancel','多选':'Select','清空胶卷':'Clear filmstrip',
 '全选本页':'Select page','取消本页':'Deselect page','移除所选':'Remove','恢复所选':'Restore','从图库移除':'Remove from library','从胶卷移除':'Remove from filmstrip',

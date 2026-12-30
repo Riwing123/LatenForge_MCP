@@ -90,6 +90,94 @@ def test_export(d):
     p=export(d,'tif')['path']; data=tifffile.imread(p)
     assert data.shape==(641,1025,3) and len(np.unique(data))==1025
     for fmt in ('png','jpg'):assert export(d,fmt)['bytes']>0
+
+@pytest.mark.parametrize('depth',[8,16])
+@pytest.mark.parametrize('layered',[True,False])
+def test_psd_layers_masks_and_composite(d,depth,layered):
+    from struct import unpack_from
+    from app.exporting import proof
+    d=cmd(d,'stroke',stroke={'kind':'brush','radius':20,'points':[[12,17],[84,81]]})
+    d=cmd(d,'fill',color='#cc3333',title='红色画笔',opacity=.6)
+    layers=d['state']['layers']
+    layers[0].update(mode='multiply',enabled=False)
+    d=cmd(d,patch=dict(layers=layers))
+    d=cmd(d,'fill',color='#1177dd',title='蓝色画笔',opacity=.4)
+    d=cmd(d,patch={'tone':{'ev':.3}})
+    opts=dict(depth=depth,layers=layered,includeOriginal=layered,ppi=240)
+    before=set(EXPORT.iterdir())
+    image,mime,estimate=proof(d,'psd',opts)
+    assert set(EXPORT.iterdir())==before and mime=='image/png'
+    item=export(d,'psd',opts)
+    buf=Path(item['path']).read_bytes()
+    assert estimate==len(buf)
+    assert buf[:6]==b'8BPS\x00\x01' and unpack_from('>HIIHH',buf,12)==(3,641,1025,depth,3)
+    length=unpack_from('>I',buf,30)[0]
+    assert SRGB in buf[34:34+length]
+    start=34+length
+    count=unpack_from('>I',buf,start)[0]
+    if layered:
+        info=start+8
+        if depth==16:
+            assert buf[start+12:start+20]==b'8BIMLr16'
+            info=start+24
+        assert unpack_from('>h',buf,info)[0]==4
+        assert '红色画笔'.encode('utf-16-be') in buf and b'8BIMmul \x99\x00\x0a' in buf
+        assert b'8BIMnorm\x66\x00\x08' in buf
+        # The mask is separate from the RGB and matches the editable brush.
+        mask=render(d,0,source='mask')
+        expected=(mask>>8).astype('u1') if depth==8 else mask.astype('>u2')
+        assert expected.tobytes() in buf
+    else:
+        assert count==0
+    offset=start+4+count
+    assert buf[offset:offset+2]==b'\x00\x00'
+    merged=np.frombuffer(buf,offset=offset+2,dtype='u1' if depth==8 else '>u2').reshape(3,641,1025)
+    assert np.array_equal(merged.transpose(1,2,0),render(d,0)>>(16-depth))
+
+def test_export_settings_and_rename(d):
+    from PIL import Image
+    from app.exporting import proof
+    options=dict(name='成片',width=410,quality=79,progressive=True,ppi=225,embedProfile=False)
+    first=Path(export(d,'jpg',options)['path'])
+    digest=filehash(first)
+    second=Path(export(d,'jpg',{**options,'quality':98})['path'])
+    assert first.name=='成片.jpg' and second.name=='成片 (2).jpg' and filehash(first)==digest
+    assert digest!=filehash(second)
+    with Image.open(first) as im:
+        assert im.size==(410,256) and im.info['dpi']==(225,225) and im.info['progressive']
+        assert 'icc_profile' not in im.info
+    for fmt in ('png','webp','tif'):
+        settings=dict(width=326,height=174,depth=8,zip=True,lossless=True,resample='lanczos')
+        item=export(d,fmt,settings)
+        with Image.open(item['path']) as im:
+            assert im.size==(326,174) and im.info['icc_profile']==SRGB
+        assert proof(d,fmt,settings)[-1]>0
+    item=export(d,'png',dict(pngCompression=2))
+    image=cv.imdecode(np.fromfile(item['path'],np.uint8),cv.IMREAD_UNCHANGED)
+    assert image.dtype==np.uint16 and np.array_equal(image[:,:,::-1],render(d,0))
+
+def test_export_api_rejects_paths_and_invalid_sizes(d):
+    from app import server
+    from fastapi.testclient import TestClient
+    files=set(EXPORT.iterdir())
+    doc=d['meta']['id']
+    with TestClient(server.app,base_url=server.live.url,headers={'X-PC':'1'}) as client:
+        client.cookies.set('pc'+str(server.PORT),server.COOKIE)
+        body=dict(format='psd',head=d['head'])
+        for opts in [dict(name=name) for name in ('../bad','..','bad\\file','C:photo','CON','a.','name:stream','')]+[
+                {'width':0},{'quality':101},{'path':'bad'},{'depth':32},{'layers':False,'includeOriginal':True},
+                {'width':30000,'height':30000},{'width':10000,'height':10000,'includeOriginal':True}]:
+            for action in ['export','export-preview']:
+                assert client.post('/api/'+action+'/'+doc,json=dict(body,options=opts)).status_code==400
+        assert client.post('/api/export/'+doc,json=dict(body,path='bad')).status_code==422
+        r=client.post('/api/export-preview/'+doc,json=dict(body,options={'width':100}))
+        assert r.status_code==200 and int(r.headers['x-estimated-bytes'])>0
+        assert set(EXPORT.iterdir())==files
+        newer=cmd(d,patch={'tone':{'ev':1}})
+        r=client.post('/api/export/'+doc,json=body).json()
+        assert r['head']==d['head'] and get(doc)['head']==newer['head']
+        assert r['name'].endswith('.psd')
+
 def test_brush(d):
     d=cmd(d,'stroke',stroke={'kind':'brush','points':[[20,20],[42,20]],'radius':8})
     d=cmd(d,'stroke',stroke={'mode':'subtract','points':[[40,20]],'radius':5})

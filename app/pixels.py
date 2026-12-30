@@ -104,8 +104,9 @@ def render(doc,edge=1600,rect=None,source='current'):
         tint=np.empty_like(img);tint[:]=[59750,12079,21845];blend(img,tint,m,.52)
     if source=='diff':img=cv.convertScaleAbs(cv.absdiff(img,src[roi]),alpha=4/257.).astype('uint16')*257
     return img
-def export(doc,fmt):
+def export(doc,fmt,options=None):
     if fmt=='xmp':
+        if options:raise ValueError('XMP 不接受图像参数')
         d=doc['meta'];s=doc['state']
         with big_lock:
             key=s.get('xmp')
@@ -120,26 +121,5 @@ def export(doc,fmt):
             dst=EXPORT/(Path(d['name']).name+'-v'+str(doc['head'])+'-'+uuid.uuid4().hex[:8]+'.xmp')
             with dst.open('xb') as f:f.write(data)
             return {'name':dst.name,'bytes':len(data),'path':str(dst),'recipe':key,'head':doc['head']}
-    if fmt not in ('jpg','png','tif','alpha','cutout'):raise ValueError('不支持的导出格式')
-    d=doc['meta']
-    with big_lock:
-        img=render(doc,0,source='mask' if fmt=='alpha' else 'current')
-        ext='png' if fmt in ('alpha','cutout') else fmt
-        dst=EXPORT/(Path(d['name']).stem+'-'+fmt+'-v'+str(doc['head'])+'-'+uuid.uuid4().hex[:8]+'.'+ext)
-        tmp=dst.with_suffix('.tmp')
-        if fmt=='tif':tifffile.imwrite(tmp,img,photometric='rgb',iccprofile=SRGB,metadata=None)
-        elif fmt=='cutout':
-            m=render(doc,0,source='mask')
-            if not np.any(m):raise ValueError('请先建立选区')
-            result=cv.cvtColor(img,cv.COLOR_RGB2BGRA);result[:,:,3]=m
-            tmp.write_bytes(cv.imencode('.png',result)[1].tobytes())
-        else:tmp.write_bytes(encode(img,ext))
-        if fmt=='tif':
-            with tifffile.TiffFile(tmp) as t:
-                if t.pages[0].dtype!=np.uint16 or t.pages[0].shape!=img.shape or 34675 not in t.pages[0].tags:raise ValueError('TIFF 回读失败')
-        else:
-            with Image.open(tmp) as im:
-                if im.size!=(d['w'],d['h']):raise ValueError('尺寸回读失败')
-                im.verify()
-        os.replace(tmp,dst)
-        return {'name':dst.name,'bytes':dst.stat().st_size,'path':str(dst),'head':doc['head']}
+    from .exporting import save_image
+    return save_image(doc,fmt,options)

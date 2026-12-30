@@ -147,7 +147,7 @@ def pc_candidate(doc:str,base:int,path:str,rect:list[int],resize:bool=False)->di
     data=s.patch(doc,base,path,rect,resize=resize)
     return {'rev':data['rev'],'head':data['head']}
 @m.tool()
-def pc_export(doc:str,format:str='tif',head:int|None=None)->dict:
-    """Export tif, png, jpg, alpha, cutout, or darktable XMP (xmp) into the local project. Unique output per call."""
-    return s.export(doc,format,head)
+def pc_export(doc:str,format:str='tif',head:int|None=None,options:dict|None=None)->dict:
+    """Export tif, psd, png, jpg, webp, alpha, cutout or xmp. Image options include name, width, height, resample, ppi, depth, embedProfile, quality, progressive, subsample, pngCompression, lossless, zip, layers, includeOriginal. Never overwrites."""
+    return s.export(doc,format,head,options)
 if __name__=='__main__':m.run()
