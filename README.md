@@ -33,7 +33,7 @@ That’s why we built Latent Forge.
 - We use **LibRaw to decode RAW files**. Building a RAW pipeline that produces pleasing colors while staying true to the scene takes years of experience. That’s a bit much for me to tackle solo.
 - Use **ImageGen for selective edits** like adding special effects or refining facial features. You can also fill a selected area much as you would with Photoshop’s Generative Fill. PhotoCore blends the result back into your photo using the original mask.
 
-We chose these tools because they worked well for us in everyday use. Latent Forge integrates [**13 open-source projects**](THIRD_PARTY.md#imaging-projects) for imaging and inference. Mix and match them as you see fit.
+We chose these [open-source projects](#open-source-projects) for the way they handle everyday tasks like developing RAW files and masking fine hair.
 
 You’ll find the kind of portrait presets you’d expect in a commercial photo editor. A preset gives the coding agent a starting point. The agent then works out how to edit that particular portrait, so one or two sliders don’t limit what you can ask for.
 
@@ -105,3 +105,15 @@ The server listens on loopback. The source distribution excludes your projects, 
 PhotoCore prepares image crops and masks locally. You decide whether to send them to an external provider.
 
 The project is distributed under the [MIT License](LICENSE). External runtimes, models and services have their own terms.
+
+## Open-source projects
+
+| Project | How Latent Forge uses it | Repository |
+| --- | --- | --- |
+| darktable | Develops RAW photos and applies XMP edits. | [darktable-org/darktable](https://github.com/darktable-org/darktable) |
+| LibRaw | Decodes camera RAW files and exposes sensor data. | [LibRaw/LibRaw](https://github.com/LibRaw/LibRaw) |
+| HQ-SAM | Selects subjects from points or a bounding box. | [SysCV/sam-hq](https://github.com/SysCV/sam-hq) |
+| ViTMatte | Refines transparency around hair and other fine edges. | [hustvl/ViTMatte](https://github.com/hustvl/ViTMatte) |
+| MediaPipe | Detects face and body landmarks and segments portrait regions. | [google-ai-edge/mediapipe](https://github.com/google-ai-edge/mediapipe) |
+
+See [Third-party software and assets](THIRD_PARTY.md) for model downloads, libraries and development tools.

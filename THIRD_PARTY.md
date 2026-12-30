@@ -4,14 +4,22 @@ Latent Forge source is published under [MIT](LICENSE). Installation downloads ex
 
 ## Imaging projects
 
-The README counts **13 open-source projects** used for imaging and inference. LibRaw and its Python binding rawpy are separate projects. Each model family counts once, regardless of the number of weight files. The count excludes web and server frameworks, build tools, indirect dependencies and external generation services.
+| Role | Projects | Integration |
+| --- | --- | --- |
+| RAW development and sensor data | [darktable](https://github.com/darktable-org/darktable), [LibRaw](https://github.com/LibRaw/LibRaw), [rawpy](https://github.com/letmaik/rawpy) | [Development](app/darktable.py), [RAW access](app/media.py) |
+| Pixel arrays, image I/O and mask drawing | [NumPy](https://github.com/numpy/numpy), [OpenCV](https://github.com/opencv/opencv), [Pillow](https://github.com/python-pillow/Pillow), [tifffile](https://github.com/cgohlke/tifffile), [aggdraw](https://github.com/pytroll/aggdraw) | [Media](app/media.py), [Rendering](app/pixels.py) |
+| Selection, matting and landmarks | [HQ-SAM](https://github.com/SysCV/sam-hq), [ViTMatte](https://github.com/hustvl/ViTMatte), [MediaPipe](https://github.com/google-ai-edge/mediapipe) | [Vision](app/vision.py), [Model sources](scripts/models.py) |
+| Inference and GPU rendering | [ONNX Runtime](https://github.com/microsoft/onnxruntime), [PyOpenCL](https://github.com/inducer/pyopencl) | [Inference](app/inference.py), [Compute](app/compute.py) |
 
-| Role | Projects | Count | Integration |
-| --- | --- | ---: | --- |
-| RAW development and sensor data | darktable, LibRaw, rawpy | 3 | [Development](app/darktable.py), [RAW access](app/media.py) |
-| Pixel arrays, image I/O and mask drawing | NumPy, OpenCV, Pillow, tifffile, aggdraw | 5 | [Media](app/media.py), [Rendering](app/pixels.py) |
-| Selection, matting and landmarks | HQ-SAM, ViTMatte, MediaPipe | 3 | [Vision](app/vision.py), [Model sources](scripts/models.py) |
-| Inference and GPU rendering | ONNX Runtime, PyOpenCL | 2 | [Inference](app/inference.py), [Compute](app/compute.py) |
+The [model installer](scripts/models.py) downloads HQ-SAM weights from [X-AnyLabeling](https://github.com/CVHub520/X-AnyLabeling/releases/tag/v2.0.0) and ViTMatte weights from [rembg](https://github.com/danielgatis/rembg/releases/tag/v0.0.0). It also lists the MediaPipe model URLs and checksums for all downloads.
+
+## Editor, server and development tools
+
+- **Web editor** — [React](https://github.com/react/react), [TypeScript](https://github.com/microsoft/TypeScript), [DefinitelyTyped](https://github.com/DefinitelyTyped/DefinitelyTyped), [Vite](https://github.com/vitejs/vite), [Lucide](https://github.com/lucide-icons/lucide) and [Inter](https://github.com/rsms/inter) via [Fontsource](https://github.com/fontsource/fontsource).
+- **Local server** — [FastAPI](https://github.com/fastapi/fastapi), [Starlette](https://github.com/Kludex/starlette), [Uvicorn](https://github.com/Kludex/uvicorn), [websockets](https://github.com/python-websockets/websockets) and [python-multipart](https://github.com/Kludex/python-multipart).
+- **SDK and agent integration** — [HTTPX](https://github.com/encode/httpx), [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk) and [Codex CLI](https://github.com/openai/codex).
+- **Setup and builds** — [innoextract](https://github.com/dscharrer/innoextract) ([Windows build](https://github.com/UserUnknownFactor/innoextract_win)), [PySocks](https://github.com/Anorov/PySocks), [CMake](https://github.com/Kitware/CMake) and [Ninja](https://github.com/ninja-build/ninja).
+- **Testing** — [pytest](https://github.com/pytest-dev/pytest) and [Playwright for Python](https://github.com/microsoft/playwright-python).
 
 ## Installation sources
 

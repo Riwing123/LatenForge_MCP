@@ -33,7 +33,7 @@
 - 用 **LibRaw 实现 RAW 解码**。RAW 解码需要大量的技术积累，方能在美观与还原之间达到平衡，并非本人单枪匹马可以驾驭。
 - 支持 **ImageGen 可控输出**，可实现特殊效果、五官等的生成式调节，以及类似 Photoshop 的生成式填充。
 
-我们集成的这些，都是在日常开发中发现效果比较好的。您也可以自行组织引用。
+我们根据日常修图中 RAW 显影、发丝抠图等需求，选用了这些[开源项目](#开源项目)。
 
 我们提供了类似商业修图软件的多种人像预设。为了避免一两个数轴限死调整框架的自由度，我们把具体调整交给编码代理自动执行。
 
@@ -85,3 +85,15 @@ Windows x64 需要 Python 3.12 和 py 启动器、Node.js 22.12 以上或 24、n
 工程、原片、模型、事件队列与密钥不随源码分发。自行链接的原片请另行备份。自定义 Python 算法拥有本机账户权限，仅运行已审阅的代码。
 
 本项目采用 [MIT 许可证](LICENSE)。外部工具、模型和服务遵循各自条款。
+
+## 开源项目
+
+| 项目 | 在 Latent Forge 中的用途 | 源码仓库 |
+| --- | --- | --- |
+| darktable | 对 RAW 照片进行显影，应用 XMP 文件中保存的调整。 | [darktable-org/darktable](https://github.com/darktable-org/darktable) |
+| LibRaw | 解码相机 RAW 文件，读取传感器原始数据。 | [LibRaw/LibRaw](https://github.com/LibRaw/LibRaw) |
+| HQ-SAM | 根据点选或框选的位置分割主体。 | [SysCV/sam-hq](https://github.com/SysCV/sam-hq) |
+| ViTMatte | 精细调整发丝等边缘的透明度，保留抠图细节。 | [hustvl/ViTMatte](https://github.com/hustvl/ViTMatte) |
+| MediaPipe | 检测面部和身体关键点，分割头发、面部、衣物等区域。 | [google-ai-edge/mediapipe](https://github.com/google-ai-edge/mediapipe) |
+
+模型下载来源、基础库和开发工具详见[第三方软件与资源](THIRD_PARTY.md)。
