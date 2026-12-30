@@ -112,9 +112,9 @@ def pc_field(xy:list[list[list[float]]],rect:list[int])->dict:
     return s.field(xy,rect)
 @m.tool()
 def pc_compute()->dict:
-    """Actual device and most recent run time per GPU engine. Idle components have no measurements yet."""
+    """Device status, GPU timings and custom Python worker usage since startup."""
     info=s.request('doctor')
-    return {k:info[k] for k in ('compute','inference','develop')}
+    return {k:info[k] for k in ('compute','inference','develop','custom') if k in info}
 @m.tool()
 def pc_raw(doc:str,mode:str='inspect')->dict:
     """LibRaw inspection, histogram, clipping, unpack. Native, unrotated sensor space."""

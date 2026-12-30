@@ -5,7 +5,7 @@ from .media import *
 from .pixels import render,alpha,export,big_lock
 import re
 from copy import deepcopy
-from . import darktable
+from . import custom, darktable
 
 def clean_preview(d,patch):
     s=deepcopy(d['state'])
@@ -174,7 +174,7 @@ def apply(doc,body,actor):
         meta=body['operation']
         if meta is not None:
             k=safe_id(meta['hash'])
-            if not (ROOT/'.runtime/trusted'/k).is_file():raise ValueError('算法未经本机确认')
+            if not (custom.TRUSTED/k).is_file():raise ValueError('算法未经本机确认')
             meta={'hash':k,'params':{k:float(v) for k,v in meta['params'].items()}}
         s.update(custom=meta,panel=body.get('panel',DEFAULT_PANEL))
         test=clean_preview(d,{'panel':s['panel']})

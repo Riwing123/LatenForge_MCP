@@ -1,11 +1,10 @@
 """16-bit tile render, editable paths, constrained layers and checkpointed protection."""
-import tempfile,subprocess,sys,hashlib,json,threading
+import threading
 from pathlib import Path
-from PIL import Image
 from .native import native
 from .masks import alpha
-from . import warp,compute
-from .media import (np,cv,ROOT,PROJECT,CACHE,EXPORT,SRGB,array,put,proxy,encode,uuid,tifffile,os,filehash,sidecar,dark_master,size_fit)
+from . import warp,compute,custom
+from .media import (np,cv,EXPORT,array,proxy,uuid,filehash,sidecar,dark_master,size_fit)
 keys='ev contrast highlights shadows sat temp tint fade vignette localEV localSat'.split()
 big_lock=threading.RLock()
 def resized(key,w,h):
@@ -18,21 +17,8 @@ def blend(dst,src,m,opacity=1,mode='normal'):
         raise ValueError('图层或 Alpha 与画布不匹配')
     src=np.ascontiguousarray(src);m=np.ascontiguousarray(m)
     native.blend16(dst.ctypes.data,src.ctypes.data,m.ctypes.data,m.size,opacity,['normal','screen','multiply'].index(mode))
-def execute_custom(img,op):
-    script=PROJECT/'operations'/(op['hash']+'.py')
-    if not script.is_file() or filehash(script)!=op['hash']:raise ValueError('算法版本缺失或有变化')
-    trusted=ROOT/'.runtime/trusted'/op['hash']
-    if not trusted.is_file():raise ValueError('需由本机 CLI 显式信任此算法')
-    with tempfile.TemporaryDirectory(dir=CACHE) as folder:
-        folder=Path(folder)
-        np.save(folder/'input.npy',img)
-        (folder/'params.json').write_text(json.dumps(op['params']))
-        proc=subprocess.run([sys.executable,'-I',str(ROOT/'scripts/worker.py'),str(script)],cwd=folder,
-           timeout=75,capture_output=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-        if proc.returncode:raise ValueError('扩展运行失败 '+proc.stderr.decode(errors='replace')[-300:])
-        out=np.load(folder/'output.npy',allow_pickle=False)
-        if out.dtype!=np.uint16 or out.shape!=img.shape:raise ValueError('扩展必须返回等尺寸 RGB16')
-        return np.ascontiguousarray(out)
+def execute_custom(img,op,document=None):
+    return custom.pool.render(img,op,document)
 def render(doc,edge=1600,rect=None,source='current'):
     s,d=doc['state'],doc['meta']
     if source=='warp_diff':
@@ -92,7 +78,7 @@ def render(doc,edge=1600,rect=None,source='current'):
         if not active:img[:]=src[roi]
         else:native.render16(ptr(src),w,h,x,y,tw,th,ptr(args),ptr(packed),base,moving,len(packed),ptr(gate),ptr(field),*extent,ptr(m),ptr(img))
         if lut is not None:native.cube16(ptr(img),th*tw,ptr(lut),len(lut),amount)
-    if s['custom']:img=execute_custom(img,s['custom'])
+    if s['custom']:img=execute_custom(img,s['custom'],d['id'])
     if not on_gpu or not has_layers:
         for over,a,opacity,mode in layers():blend(img,over,a,opacity,['normal','screen','multiply'][mode])
     if s['protection']:

@@ -7,13 +7,14 @@ from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel,ConfigDict,Field,StringConstraints
 from typing import Annotated
 from xml.etree.ElementTree import ParseError
+from contextlib import asynccontextmanager
 import asyncio,os,secrets,logging,shutil,uuid,json
 from .live import Live,Progress
 from .media import ROOT,PROJECT,OBJECTS,CACHE,EXPORT,RAW,TYPES,Path,cv,np,encode,import_master,read_raw,proxy,put,decode,rawpy,size_fit
 from .state import get,catalog,add,history,filmstrip,Conflict
 from .pixels import render,big_lock,export
 from .actions import apply,clean_preview
-from . import vision,darktable,library,compute,inference,warp,storage
+from . import vision,darktable,library,compute,inference,warp,storage,custom
 
 PORT=int(os.getenv('PHOTOCORE_PORT','7926'))
 HOSTS=[f'127.0.0.1:{PORT}',f'localhost:{PORT}']
@@ -22,7 +23,17 @@ KEYDIR.mkdir(exist_ok=True)
 COOKIE=secrets.token_urlsafe(32)
 APIKEY=secrets.token_urlsafe(36)
 keyfile=KEYDIR/f'agent-{PORT}.key'
-app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
+
+
+@asynccontextmanager
+async def lifespan(app):
+    try:
+        yield
+    finally:
+        custom.pool.close()
+
+
+app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None,lifespan=lifespan)
 app.add_middleware(TrustedHostMiddleware,allowed_hosts=['127.0.0.1','localhost'])
 live=Live(PORT)
 log=logging.getLogger('uvicorn.error')
@@ -155,7 +166,7 @@ async def select_source(key:str,request:Request):
     return live.with_panel(request,d)
 @app.get('/api/doctor')
 def diag():
-    return dict(project=str(PROJECT),compute=compute.status(),inference=inference.status(),develop=darktable.diagnostic,pid=os.getpid(),libraw=rawpy.libraw_version,darktable=darktable.EXE.exists(),
+    return dict(project=str(PROJECT),compute=compute.status(),custom=custom.pool.status(),inference=inference.status(),develop=darktable.diagnostic,pid=os.getpid(),libraw=rawpy.libraw_version,darktable=darktable.EXE.exists(),
         models={p.name:p.stat().st_size for p in vision.MODELS.iterdir() if p.suffix in ['.task','.tflite','.onnx']})
 @app.get('/api/doc/{doc}')
 def read(doc:str,request:Request,compact:bool=False):

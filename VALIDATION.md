@@ -29,6 +29,19 @@ This runs the engine, stdio MCP smoke test, browser edits, editable design, brid
 
 For an additional live Codex design turn, run `py.exe -3.12 -m scripts.bridge_e2e --live`. It requires a signed-in compatible CLI and uses model quota. The live test submits a short design brief and field metadata.
 
+## Custom operation performance
+
+Run `.\.venv\Scripts\python.exe -m scripts.bench_custom` in a fresh process. It uses a disposable project, synthetic RGB16 images and its own trust directory. Each case times one cold call and nine more calls with changing parameters. Every result must match a direct call pixel for pixel.
+
+This Windows run compares the file-based worker at `4cb48e2` with the resident worker. Both columns of repeated calls use the median. Timings cover the operation and image transfer. They exclude UI, base rendering, encoding and export I/O.
+
+| Operation | Preview | Previous repeated calls | Resident first call | Resident repeated calls |
+| --- | --- | ---: | ---: | ---: |
+| Identity | 1152 × 768 | 211 ms | 234 ms | 6 ms |
+| Identity | 1800 × 1200 | 224 ms | 215 ms | 13 ms |
+| [Curve](examples/curve.py) | 1152 × 768 | 220 ms | 228 ms | 13 ms |
+| [Curve](examples/curve.py) | 1800 × 1200 | 243 ms | 241 ms | 28 ms |
+
 ## Mask performance
 
 After changing the native sources, build with `.\scripts\build.ps1`. Run each of these benchmarks in a fresh process from the project root.

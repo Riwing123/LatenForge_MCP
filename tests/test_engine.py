@@ -10,6 +10,9 @@ from app.state import *
 @pytest.fixture(scope='module',autouse=True)
 def project():
     yield
+    # A failed render can leave a memmap in a request traceback cycle on Windows.
+    import gc
+    gc.collect()
     shutil.rmtree(sandbox)
 @pytest.fixture()
 def d():
@@ -90,6 +93,53 @@ def test_export(d):
     p=export(d,'tif')['path']; data=tifffile.imread(p)
     assert data.shape==(641,1025,3) and len(np.unique(data))==1025
     for fmt in ('png','jpg'):assert export(d,fmt)['bytes']>0
+
+def test_custom_sdk_preview_history_export_and_shutdown(d, tmp_path, monkeypatch):
+    import photocore
+    from app import server, custom
+    from examples.curve import render as curve
+    from fastapi.testclient import TestClient
+    (tmp_path/'.runtime').mkdir()
+    monkeypatch.setattr(photocore, 'ROOT', tmp_path)
+    monkeypatch.setattr(custom, 'TRUSTED', tmp_path/'.runtime/trusted')
+    monkeypatch.setattr(custom, 'pool', custom.WorkerPool())
+    doc = d['meta']['id']
+    original = render(d, 0, source='original').copy()
+    panel = (ROOT/'examples/curve.panel').read_text(encoding='utf8')
+    params = {'pivot':.4, 'lift':5}
+    expected = curve(original, dict(params, lift=20))
+    sdk = photocore.Studio(thread='')
+    headers = {'X-Agent':server.APIKEY, 'X-PC-Auto-UI':'0'}
+    with TestClient(server.app, base_url=server.live.url, headers=headers) as client:
+        def request(path, body=None):
+            r = client.get('/api/'+path) if body is None else client.post('/api/'+path, json=body)
+            if r.status_code != 200:
+                raise ValueError(r.json()['error'])
+            return r.json() if 'json' in r.headers['content-type'] else r.content
+        monkeypatch.setattr(sdk, 'request', request)
+        first = sdk.install(doc, d['rev'], ROOT/'examples/curve.py', params, panel)
+        roi = sdk.pixels(doc, [8, 13, 97, 41], patch={'params':{'lift':20}})
+        assert np.array_equal(roi, expected[13:54, 8:105])
+        assert get(doc)['head'] == first['head']
+        saved = sdk.edit(doc, first['rev'], patch={'params':{'lift':20}})
+        assert np.array_equal(render(saved, 0), expected)
+        assert request('doctor')['custom']['starts'] == 1
+        alternate = tmp_path/'alternate.py'
+        alternate.write_text('def render(image, params): return 65535 - image')
+        second = sdk.install(doc, saved['rev'], alternate, {}, DEFAULT_PANEL)
+        assert np.array_equal(render(second, 0), 65535-original)
+        result = sdk.export(doc, 'tif', head=saved['head'])
+        assert np.array_equal(tifffile.imread(result['path']), expected)
+        back = sdk.edit(doc, second['rev'], 'undo')
+        assert back['head'] == saved['head'] and np.array_equal(render(back, 0), expected)
+        assert request('doctor')['custom']['starts'] == 2
+        alternate.write_text('def render(image, params): raise ValueError("failed install")')
+        with pytest.raises(ValueError, match='failed install'):
+            sdk.install(doc, back['rev'], alternate, {}, DEFAULT_PANEL)
+        assert get(doc)['head'] == back['head']
+        assert np.array_equal(render(get(doc), 0, source='original'), original)
+    assert custom.pool.status()['workers'] == 0
+
 
 @pytest.mark.parametrize('depth',[8,16])
 @pytest.mark.parametrize('layered',[True,False])
