@@ -68,11 +68,22 @@ main.promptManager {
 .promptManager summary { list-style: none; min-height: 46px; color: #e2e2e2; cursor: pointer; font-weight: 500; }
 .promptManager summary:hover { color: white; }
 .promptManager summary span { color: var(--muted); font-size: 12px; font-weight: 400; }
-.promptManager details[open] summary svg:last-child { transform: rotate(180deg); }
+.promptManager details[open]>summary svg:last-child { transform: rotate(180deg); }
 .pm-protocol { margin-top: 7px; }
 .pm-protocol div { max-height: min(26dvh,230px); overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: #ccc; font-size: 13px; line-height: 1.8; padding: 8px; }
 .pm-inventory { border-left: 1px solid var(--pm-rule); padding-left: var(--pm-gap); }
 .pm-catalog { min-height: 0; overflow-y: auto; padding: 0 6px 12px 2px; }
+.pm-policy { margin-bottom: 15px; padding: 0 0 12px; border-bottom: 1px solid var(--pm-rule); }
+.pm-catalog .pm-policy summary { min-height: 28px; font-size: 13px; gap: 7px; }
+.pm-policy summary svg:first-child { color: var(--muted); width: 14px; }
+.pm-catalog .pm-policy p { white-space: pre-line; line-height: 1.75; margin-top: 9px; }
+.pm-tools .pm-guide summary { font-size: 13px; line-height: 1.55; min-height: 27px; font-weight: 400; color: var(--muted); }
+.pm-guide[open]>summary,.pm-tools .pm-guide summary:hover { color: white; }
+.pm-guide dl { margin: 6px 0 14px; padding: 0 0 0 11px; border-left: 2px solid var(--pm-rule); font-size: 13px; }
+.pm-guide dl div { display: grid; grid-template-columns: 2.5em 1fr; gap: 6px; margin-top: 7px; }
+.pm-guide:lang(en) dl div { grid-template-columns: 4.4em 1fr; }
+.pm-guide dt { color: var(--muted); }
+.pm-guide dd { margin: 0; color: #e2e2e2; overflow-wrap: anywhere; }
 .pm-catalog section+section,.pm-support { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--pm-rule); }
 .pm-tools { list-style: none; }
 .pm-tools li { margin-top: 10px; }

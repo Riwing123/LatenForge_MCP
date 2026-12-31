@@ -23,6 +23,7 @@ def pc_connect(thread:str)->dict:
 @m.tool()
 def pc_apply_event(id:str,lease:str,doc:str,rev:int,operation:dict,receipt:str='',thread:str='')->dict:
     """Commit one edit and receipt together at the claimed revision.
+    Choose tools autonomously using the claimed photoGuidance.toolPolicy and tools. For ordinary blemishes preview patch.heal and submit that same patch here.
     For portrait geometry use operation={"op":"design","plan":plan,"panel":markup}, with enabled controls at actual value.
     Mixed edits can use {"op":"edit","patch":{"warp":plan,"tone":tone,"panel":markup}}.
     Bind markup to those controls. Do not edit the photo in a separate operation before applying the ticket."""
@@ -83,7 +84,7 @@ def pc_get(doc:str,compact:bool=False,thread:str='')->dict:
     return _client(thread).get(doc,compact)
 @m.tool(structured_output=False)
 def pc_view(doc:str,source:str='current',rect:list[int]|None=None,edge:int=1280,head:int|None=None,patch:dict|None=None,preview_edge:int|None=None,thread:str='')->list[ImageContent]:
-    """Source current, original, overlay, diff, warp_diff, mask or base. Trial via patch={"warp":plan} or {"values":{"yourId":0.4}}. rect=[x,y,w,h] returns full-resolution PNG up to 16 MP. For a smaller crop set preview_edge=512 (JPEG or 8-bit mask PNG)."""
+    """Source current, original, overlay, diff, warp_diff, mask or base. Trial via patch={"warp":plan}, {"values":{"yourId":0.4}} or {"heal":{"spots":[[x,y,radius]]}} in full canvas pixels. rect=[x,y,w,h] returns full-resolution PNG up to 16 MP. For a smaller crop set preview_edge=512 (JPEG or 8-bit mask PNG)."""
     png=source=='mask' or (rect and preview_edge is None)
     data=_client(thread).view(doc,source=source,patch=patch,rect=rect,edge=edge,head=head,preview_edge=preview_edge,format='png' if png else 'jpg')
     return [ImageContent(type='image',data=base64.b64encode(data).decode(),mimeType='image/png' if png else 'image/jpeg')]
@@ -111,6 +112,7 @@ def pc_raw(doc:str,mode:str='inspect')->dict:
 @m.tool()
 def pc_edit(doc:str,base:int,operation:dict)->dict:
     """Commit from observed rev. Examples: {"op":"edit","patch":{"tone":{"ev":0.2}}}, {"op":"stroke","stroke":{"kind":"path","path":"M 1 1 L 50 2 L 80 80 Z"}}, {"op":"segment","kind":"hq","points":[[0.5,0.5,1]]}, {"op":"matte"}, {"op":"preset","kind":"jaw"}, {"op":"undo"}.
+    Blemishes, dust or scratches: preview patch={"heal":{"spots":[[x,y,r]],"strokes":[{"points":[[x1,y1],[x2,y2]],"radius":2}]}} via pc_view, then commit op=edit. Use spots or strokes in full document pixels (radius 1–96). Independent repair layer, no active mask required. Prefer local cleanup when source pixels suffice.
     Use {"op":"strokes","file":"..."} for a local .path or JSON stroke array, or pass strokes directly. {"op":"stroke","index":0,"stroke":{"opacity":0.6}} patches one existing stroke."""
     result=s.edit(doc,base,**operation)
     return {k:result[k] for k in ('rev','head','paused')}
@@ -132,11 +134,11 @@ def pc_panel(doc:str,base:int,text:str,mode:str='append',old:str='')->dict:
     return {'rev':result['rev'],'head':result['head'],'panelRev':result['panelRev']}
 @m.tool()
 def pc_prepare(doc:str,base:int,rect:list[int]|None=None,padding:int=128)->dict:
-    """Save an offline edit packet under the active project: PNG crop, grayscale selection and transparent edit mask. Never sends any data to a provider."""
+    """Save an offline PNG crop and masks without sending data. Choose local or generative compositing per photoGuidance.toolPolicy. Prefer patch.heal or local sampling for routine cleanup."""
     return s.prepare(doc,base,rect,padding)
 @m.tool()
 def pc_candidate(doc:str,base:int,path:str,rect:list[int],resize:bool=False)->dict:
-    """Add a local PNG/JPEG/TIFF candidate in the active mask at the packet's original revision and rect. Opt in to resize with matching aspect."""
+    """Composite a local PNG/JPEG/TIFF within the active mask at the packet's revision and rect. No full-image replacement. Check photoGuidance.toolPolicy before using generated content. Opt in to resize with matching aspect."""
     from pathlib import Path
     if path.startswith(('\\\\','//')) or Path(path).suffix.lower() not in ('.png','.jpg','.jpeg','.tif','.tiff'):raise ValueError('本地图片路径无效')
     data=s.patch(doc,base,path,rect,resize=resize)

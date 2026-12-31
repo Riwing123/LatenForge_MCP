@@ -73,11 +73,27 @@ def run(studio,project):
                            ('全局提示词','默认组合','新建方案','本次生效','启用提示词'))
             a.bring_to_front()
             shot('project')
+            assert initial['toolPolicy'] in initial['protocol']
+            expect(a.locator('.pm-policy summary')).to_have_text('本地优先，按需使用 ImageGen')
+            a.locator('.pm-policy summary').click()
+            expect(a.locator('.pm-policy p')).to_have_text(initial['toolPolicy'])
+            expect(a.locator('.pm-policy p')).to_contain_text('无需用户点名或另行确认')
+            a.locator('.pm-policy summary').click()
+            expect(a.locator('.pm-guide')).to_have_count(len(initial['tools']))
+            for tool in initial['tools']:
+                item=a.locator('.pm-tools li').filter(has=a.get_by_role('link',name=tool['name'],exact=True,include_hidden=True))
+                expect(item.locator('dd')).to_have_text([tool[k] for k in ('when','input','output','avoid','fallback')])
+            guide=a.locator('.pm-guide').first
+            guide.locator('summary').click()
+            expect(guide.locator('dl')).to_be_visible()
+            expect(guide.locator('dl')).to_contain_text('原尺寸画布')
             a.keyboard.press('ArrowRight')
             a.keyboard.press('Control+z')
             a.get_by_label('显示接口').check()
-            expect(a.locator('.pm-tools code')).to_have_count(7)
-            a.locator('.pm-support summary').click()
+            expect(a.locator('.pm-tools code')).to_have_count(sum(bool(t['call']) for t in initial['tools']))
+            shot('repair')
+            guide.locator('summary').click()
+            a.locator('.pm-support>summary').click()
             expect(a.get_by_text('ONNX Runtime',exact=True)).to_be_visible()
             expect(a.get_by_text('PyOpenCL',exact=True)).to_be_visible()
             a.locator('.pm-protocol summary').click()
@@ -122,6 +138,8 @@ def run(studio,project):
             ticket=studio.next_event(doc=key)
             assert ticket['prompt']=='只移走电线'
             assert ticket['photoGuidance']['instructions']==custom
+            assert ticket['photoGuidance']['toolPolicy']==initial['toolPolicy']
+            assert 'heal' in ticket['photoGuidance']['tools']['OpenCV · 局部修复']['call']
             studio.finish(ticket,status='failed',receipt='QA')
             a.reload()
             click('系统提示词')
@@ -145,6 +163,13 @@ def run(studio,project):
                 shot(str(w))
             a.locator('.pm-top .language').click()
             expect(a.get_by_role('heading',name='System prompts')).to_be_visible()
+            expect(a.locator('.pm-policy summary')).to_contain_text('ImageGen as needed')
+            a.locator('.pm-policy summary').click()
+            expect(a.locator('.pm-policy p')).to_contain_text('No separate request or confirmation is needed')
+            a.locator('.pm-policy summary').click()
+            guide.locator('summary').click()
+            expect(guide.locator('dl')).to_contain_text('A 16-bit repair layer')
+            assert a.locator('.pm-catalog').evaluate('el => el.scrollWidth <= el.clientWidth')
             expect(a.get_by_label('Project instructions',exact=True)).to_have_value(original)
             a.get_by_label('Project instructions',exact=True).fill('## QA persist')
             click('Save changes')

@@ -59,12 +59,22 @@ class Mask(Base):
     feather:float=Field(0,ge=0,le=200)
 class Layer(Base):
     name:str=Field(max_length=72)
+    heal:bool=False
     enabled:bool=True
     opacity:float=Field(1,ge=0,le=1)
     mode:Literal['normal','screen','multiply']='normal'
     rgb:str|None=None
     color:str=Field('#ffffff',pattern=r'^#[0-9a-fA-F]{6}$')
     mask:Mask
+class Heal(Base):
+    spots:list[tuple[float,float,float]]=Field(default_factory=list,max_length=64)
+    strokes:list[Stroke]=Field(default_factory=list,max_length=64)
+    opacity:float=Field(1,gt=0,le=1)
+
+    def layer(self):
+        marks=[Stroke(radius=r,points=[(x,y)]) for x,y,r in self.spots]
+        mask=Mask(label='局部修复',strokes=marks+self.strokes)
+        return Layer(name='局部修复',heal=True,mask=mask,opacity=self.opacity).model_dump()
 class Look(Base):
     asset:str
     name:str=Field(max_length=96)
@@ -194,6 +204,10 @@ def validate(s,d):
     for p in obj.points:
         if not (0<=p.x<d['w'] and 0<=p.y<d['h'] and 1<=p.r<=2*max(d['w'],d['h']) and max(abs(p.dx),abs(p.dy))<=p.r):
             raise ValueError('控制点超出画面或位移大于半径')
+    for layer in obj.layers:
+        if layer.heal:
+            from .repair import check
+            check(layer,d)
     for key in [obj.master,obj.mask.asset]+[l.mask.asset for l in obj.layers]+[l.rgb for l in obj.layers]:
         if key and not blob(key).is_file():raise ValueError('缺失素材')
     if obj.look:

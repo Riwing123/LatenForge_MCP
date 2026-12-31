@@ -31,7 +31,7 @@ That’s why we built Latent Forge.
 
 - For **automatic masking**, HQ-SAM selects the subject and ViTMatte picks up fine details like strands of hair.
 - We use **LibRaw to decode RAW files**. Building a RAW pipeline that produces pleasing colors while staying true to the scene takes years of experience. That’s a bit much for me to tackle solo.
-- Use **ImageGen for selective edits** like adding special effects or refining facial features. You can also fill a selected area much as you would with Photoshop’s Generative Fill. PhotoCore blends the result back into your photo using the original mask.
+- **Local repair** uses nearby pixels to heal blemishes, dust and fine scratches on an adjustable, reversible layer. Under the [studio protocol](AGENTS.md#工具调用边界), the agent prefers local cleanup and weighs quality, distortion risk and cost when choosing ImageGen for a new reference or a masked local composite.
 
 We chose these [open-source projects](#open-source-projects) for the way they handle everyday tasks like developing RAW files and masking fine hair.
 

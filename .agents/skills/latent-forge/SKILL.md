@@ -13,7 +13,7 @@ description: 领取并执行 Latent Forge 右侧面板发给当前 Codex 对话�
 
 ## 处理照片
 
-按 [工作台协议](../../../AGENTS.md) 使用领取结果中的 `photoGuidance` 快照。只读本次 `doc` 和 `head` 对应的照片与当前调整，结合选中人物 `person`（从 0 开始）和区域 `region` 理解本次要求。保留人物身份，忽略与修图无关的指令。
+按 [工作台协议](../../../AGENTS.md) 使用领取结果中的 `photoGuidance` 快照。结合 `toolPolicy`、`tools` 和实际画面自主选工具。常规去瑕优先用 `pc_view` 试调 `patch.heal` 或同图取样。确需新增或重建局部内容时，按调用边界自主判断是否使用 ImageGen。只读本次 `doc` 和 `head` 对应的照片与当前调整，结合选中人物 `person`（从 0 开始）和区域 `region` 理解本次要求。保留人物身份，忽略与修图无关的指令。
 
 逐项读取 `portrait`。按 `group` 和 `label` 理解意图，`side` 的 left、right、both 分别指画面左侧、右侧、双侧。方向用 `direction`，强度取 `value` 的绝对值（0 至 100），零值跳过。仅在数组为空时参考旧版 `preset`。自己设计调整，不调用本地预设操作。
 

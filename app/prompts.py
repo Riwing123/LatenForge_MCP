@@ -6,6 +6,7 @@ from .state import Base, Conflict, db
 
 WORKFLOW = (ROOT / 'WORKFLOW.md').read_text(encoding='utf-8').strip()
 PROTOCOL = (ROOT / 'AGENTS.md').read_text(encoding='utf-8').strip()
+TOOL_POLICY = PROTOCOL.split('## 工具调用边界', 1)[1].split('\n## ', 1)[0].strip()
 
 class Settings(Base):
     revision: int = Field(ge=0, strict=True)
@@ -25,9 +26,10 @@ def load(c):
 
 def guidance(settings):
     # No second default prompt, private draft, repository URLs or runtime plumbing.
-    tools = {t['name']: t['purpose']+' ('+t['call']+')' for t in inventory(direct_only=True)
+    fields = ('purpose', 'when', 'input', 'output', 'avoid', 'fallback', 'call')
+    tools = {t['name']: {k:t[k] for k in fields} for t in inventory(direct_only=True)
              if t['status'] != 'missing'}
-    return dict(instructions=settings.instructions, tools=tools)
+    return dict(toolPolicy=TOOL_POLICY, tools=tools, instructions=settings.instructions)
 
 def current():
     with db() as c:
@@ -37,7 +39,7 @@ def current():
 def inspect_settings():
     with db() as c:
         settings = load(c)
-    return dict(settings=settings, original=WORKFLOW, protocol=PROTOCOL, tools=inventory())
+    return dict(settings=settings, original=WORKFLOW, protocol=PROTOCOL, toolPolicy=TOOL_POLICY, tools=inventory())
 
 def save(settings):
     with db(True) as c:

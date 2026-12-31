@@ -318,7 +318,11 @@ def claim(kind='edit',key='',doc='',thread=''):
         stored=json.loads(r['data'])
         if kind=='edit':
             # Never attach a later private edit to a ticket without a snapshot.
-            item['photoGuidance']=stored.get('_photoGuidance') or dict(instructions=prompts.WORKFLOW,tools={})
+            snapshot=stored.get('_photoGuidance') or {}
+            if 'toolPolicy' not in snapshot:
+                # Older jobs have no decision guide. Retain their original project text.
+                snapshot=prompts.guidance(prompts.Settings(revision=0,instructions=snapshot.get('instructions',prompts.WORKFLOW)))
+            item['photoGuidance']=snapshot
         elif '_layout' in stored:
             item['layoutPreferences']=stored['_layout']
         return item

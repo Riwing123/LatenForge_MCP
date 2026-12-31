@@ -12,7 +12,7 @@ import zlib
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from . import psd
+from . import psd, repair
 from .media import PROJECT, EXPORT, SRGB, cv, np, size_fit, tifffile
 from .pixels import big_lock, render, resized
 from .masks import alpha
@@ -94,7 +94,12 @@ def _psd_layers(doc, o, composite):
             return composite
         state = {**s, 'layers':[], 'protection':None}
         return fit(render({**doc,'state':state}, 0))
-    def color(row):
+    def color(row,index):
+        if row.get('heal'):
+            state = {**s, 'layers':s['layers'][:index], 'protection':None}
+            pixels = render({**doc,'state':state}, 0)
+            repair.apply(pixels,row,meta,w,h,(0,0,w,h))
+            return fit(pixels)
         if row['rgb']:
             return fit(resized(row['rgb'], w, h))
         value = np.array([int(row['color'][i:i+2],16)*257 for i in (1,3,5)],dtype='uint16')
@@ -106,8 +111,8 @@ def _psd_layers(doc, o, composite):
     if o.includeOriginal:
         result.append(psd.PlaneLayer('原始底图', lambda:fit(resized(meta['master'], w, h)), visible=False))
     result.append(psd.PlaneLayer('Latent Forge · 已调整底图', developed))
-    for row in s['layers']:
-        result.append(psd.PlaneLayer(row['name'], lambda r=row:color(r), lambda r=row:selection(r),
+    for index,row in enumerate(s['layers']):
+        result.append(psd.PlaneLayer(row['name'], lambda r=row,i=index:color(r,i), lambda r=row:selection(r),
                                      row['mode'], row['opacity'], row['enabled']))
     lock = s['protection']
     if lock:

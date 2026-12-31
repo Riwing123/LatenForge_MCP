@@ -3,7 +3,7 @@ import threading
 from pathlib import Path
 from .native import native
 from .masks import alpha
-from . import warp,compute,custom
+from . import warp,compute,custom,repair
 from .media import (np,cv,EXPORT,array,proxy,uuid,filehash,sidecar,dark_master,size_fit)
 keys='ev contrast highlights shadows sat temp tint fade vignette localEV localSat'.split()
 big_lock=threading.RLock()
@@ -33,11 +33,19 @@ def render(doc,edge=1600,rect=None,source='current'):
         return np.zeros((rect[3],rect[2]) if rect else (h,w),'uint16')
     src=proxy(d['master'] if source=='original' else s['master'],edge)
     h,w=src.shape[:2];sx=w/d['w'];sy=h/d['h']
+    crop=None
+    healing=any(l.get('heal') and l['enabled'] and l['opacity'] for l in s['layers'])
     if rect:
         x,y,tw,th=rect
         if min(x,y)<0 or min(tw,th)<1 or x+tw>w or y+th>h:raise ValueError('裁片超出原尺寸画布')
         if s['custom'] and source not in ('original','mask','base'):
             with big_lock:return render(doc,0,source=source)[y:y+th,x:x+tw].copy()
+        if healing and source not in ('original','base'):
+            rect=repair.expand(rect,s['layers'],d)
+            if (x,y,tw,th)!=rect:
+                u,v=x-rect[0],y-rect[1]
+                crop=np.s_[v:v+th,u:u+tw]
+                x,y,tw,th=rect
     else:x,y,tw,th=0,0,w,h
     roi=np.s_[y:y+th,x:x+tw]
     if source in ('original','base'):return np.ascontiguousarray(src[roi])
@@ -71,6 +79,9 @@ def render(doc,edge=1600,rect=None,source='current'):
     def layers():
         for layer in s['layers']:
             if not layer['enabled'] or layer['opacity']==0:continue
+            if layer.get('heal'):
+                repair.apply(img,layer,d,w,h,bounds,blend)
+                continue
             a=alpha(layer['mask'],d,w,h,rect)
             if a is None:continue
             if layer['rgb']:over=resized(layer['rgb'],w,h)[roi]
@@ -79,7 +90,8 @@ def render(doc,edge=1600,rect=None,source='current'):
                 over[:]=[int(layer['color'][i:i+2],16)*257 for i in (1,3,5)]
             if over.shape!=img.shape or over.dtype!=np.uint16:raise ValueError('图层格式不正确')
             yield over,a,layer['opacity'],['normal','screen','multiply'].index(layer['mode'])
-    has_layers=bool(s['layers']) and not s['custom']
+    # Healing samples the composite at its own position in the stack.
+    has_layers=bool(s['layers']) and not s['custom'] and not healing
     active=args.any() or moving or field is not None
     on_gpu=False
     if (active or lut is not None or has_layers) and (w*h>=100000 or compute.mode()=='gpu'):
@@ -107,7 +119,7 @@ def render(doc,edge=1600,rect=None,source='current'):
     if source=='overlay' and m is not None:
         tint=np.empty_like(img);tint[:]=[59750,12079,21845];blend(img,tint,m,.52)
     if source=='diff':img=cv.convertScaleAbs(cv.absdiff(img,src[roi]),alpha=4/257.).astype('uint16')*257
-    return img
+    return img[crop].copy() if crop is not None else img
 def export(doc,fmt,options=None):
     if fmt=='xmp':
         if options:raise ValueError('XMP 不接受图像参数')

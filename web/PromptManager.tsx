@@ -2,18 +2,22 @@ import {useEffect,useRef,useState} from 'react'
 import {ArrowLeft,Check,ChevronDown,ExternalLink,FileText,LockKeyhole,RefreshCw,RotateCcw} from 'lucide-react'
 import {api} from './api'
 import {lang,tr} from './i18n'
+import {guideEn,policyEn} from './toolGuide.en'
 import './prompts.css'
 
 type Settings={revision:number,instructions:string}
 type Tool={
- group:'raw'|'mask'|'portrait'|'support', name:string, purpose:string, url:string,
+ group:'repair'|'raw'|'mask'|'portrait'|'support', name:string, purpose:string, url:string,
+ when:string, input:string, output:string, avoid:string, fallback:string,
  status:'loaded'|'installed'|'missing', missing:string[], call:string
 }
-type Snapshot={settings:Settings,original:string,protocol:string,tools:Tool[]}
+type Snapshot={settings:Settings,original:string,protocol:string,toolPolicy:string,tools:Tool[]}
 type Props={visible:boolean,close:()=>void,photo?:string,language:React.ReactNode}
 const t=(zh:string,en:string)=>lang==='zh'?zh:en
 const limit=12000
 const descriptions:Record<string,string>={
+ 'OpenCV · 局部修复':'Repair blemishes, dust and fine scratches from nearby pixels',
+ 'OpenCV · 引导滤波':'Align an existing mask with brightness edges',
  darktable:'Develop RAW files and apply XMP recipes to a 16-bit master',
  LibRaw:'Inspect sensor black and white levels, histograms and clipping',
  'HQ-SAM':'Select a subject with positive points, negative points or a box',
@@ -28,12 +32,15 @@ const descriptions:Record<string,string>={
  tifffile:'Write and verify high bit-depth TIFF files'
 }
 const names:Record<string,string>={
+ 'OpenCV · 局部修复':'OpenCV · Local repair',
+ 'OpenCV · 引导滤波':'OpenCV · Guided filter',
  'MediaPipe · 人像分割':'MediaPipe · Segmentation',
  'MediaPipe · 人脸关键点':'MediaPipe · Face landmarks',
  'MediaPipe · 姿态关键点':'MediaPipe · Pose landmarks'
 }
 function ToolList({items,showCalls}:{items:Tool[],showCalls:boolean}){
  const labels={loaded:t('已加载','Loaded'),installed:t('已安装','Installed'),missing:t('缺失','Missing')}
+ const fields=[['when',t('适用','Use for')],['input',t('输入','Input')],['output',t('结果','Result')],['avoid',t('限制','Limits')],['fallback',t('备选','Fallback')]] as const
  return <ul className="pm-tools">{items.map(tool=><li key={tool.name}>
   <div className="pm-tool">
    <a href={tool.url} target="_blank" rel="noopener noreferrer" title={tool.url}>
@@ -41,17 +48,23 @@ function ToolList({items,showCalls}:{items:Tool[],showCalls:boolean}){
    </a>
    <span data-status={tool.status}>{labels[tool.status]}</span>
   </div>
-  <p>{t(tool.purpose,descriptions[tool.name]||tool.purpose)}</p>
+  <details className="pm-guide">
+   <summary>{t(tool.purpose,descriptions[tool.name]||tool.purpose)}<ChevronDown/></summary>
+   <dl>{fields.map(([key,label],index)=><div key={key}>
+    <dt>{label}</dt>
+    <dd>{t(tool[key],guideEn[tool.name]?.[index]||tool[key])}</dd>
+   </div>)}</dl>
+  </details>
   {tool.missing.length>0&&<p className="pm-warning">{t('缺少 ','Requires ')}{tool.missing.join(' · ')}</p>}
   {showCalls&&tool.call&&<code>{tool.call}</code>}
  </li>)}</ul>
 }
 
-function LocalTools({tools,reload,loading}:{tools:Tool[],reload:()=>void,loading:boolean}){
+function LocalTools({tools,policy,reload,loading}:{tools:Tool[],policy:string,reload:()=>void,loading:boolean}){
  const [showCalls,setCalls]=useState(false)
  const direct=tools.filter(t=>t.call)
  const count=direct.filter(t=>t.status!=='missing').length
- const groups=[['raw',t('RAW 显影与检查','RAW development')],['mask',t('选区与抠图','Selection and matting')],['portrait',t('人像分析','Portrait analysis')]]
+ const groups=[['repair',t('局部清理','Cleanup')],['raw',t('RAW 显影与检查','RAW development')],['mask',t('选区与抠图','Selection and matting')],['portrait',t('人像分析','Portrait analysis')]]
  return <section className="pm-inventory" aria-labelledby="pm-tools-title">
   <div className="pm-heading">
    <h2 id="pm-tools-title">{t('本地开源工具','Local open-source tools')}</h2>
@@ -62,6 +75,10 @@ function LocalTools({tools,reload,loading}:{tools:Tool[],reload:()=>void,loading
    <label><input type="checkbox" checked={showCalls} onChange={e=>setCalls(e.target.checked)}/>{t('显示接口','Show API')}</label>
   </div>
   <div className="pm-catalog">
+   <details className="pm-policy">
+    <summary><LockKeyhole/>{t('本地优先，按需使用 ImageGen','Local tools first · ImageGen as needed')}<ChevronDown/></summary>
+    <p>{t(policy,policyEn)}</p>
+   </details>
    {groups.map(([id,title])=><section key={id}>
     <h3>{title}</h3>
     <ToolList items={direct.filter(t=>t.group===id)} showCalls={showCalls}/>
@@ -96,7 +113,7 @@ export function PromptManager({visible,close,photo,language}:Props){
    setLoading(true)
    try{
     const next:Snapshot=await api('prompts',undefined,false,signal)
-    if(!next.settings.instructions||!next.original||!next.protocol)throw Error(t('请重启工作台服务以加载新版工作指令。','Restart the studio to load project instructions.'))
+    if(!next.settings.instructions||!next.original||!next.protocol||!next.toolPolicy)throw Error(t('请重启工作台服务以加载新版工作指令。','Restart the studio to load project instructions.'))
     if(!signal.aborted){
      setData(old=>old&&old.settings.revision>next.settings.revision?old:next)
      setError('')
@@ -174,7 +191,7 @@ export function PromptManager({visible,close,photo,language}:Props){
       <div tabIndex={0}>{data.protocol}</div>
      </details>
     </section>
-    <LocalTools tools={data.tools} reload={reload} loading={loading}/>
+    <LocalTools tools={data.tools} policy={data.toolPolicy} reload={reload} loading={loading}/>
    </div>:!error&&<p role="status">{t('正在读取工作指令…','Loading instructions…')}</p>}
   </div>
   {data&&<div className="pm-bottom"><div className="pm-actions">

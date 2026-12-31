@@ -10,7 +10,7 @@ from . import custom, darktable
 def clean_preview(d,patch):
     s=deepcopy(d['state'])
     if not patch: return d
-    if set(patch)-{'tone','points','mask','layers','panel','params','look','warp','values','warpEnabled','toneStage'}:raise ValueError('需使用专用命令处理此属性')
+    if set(patch)-{'tone','points','mask','layers','heal','panel','params','look','warp','values','warpEnabled','toneStage'}:raise ValueError('需使用专用命令处理此属性')
     if 'toneStage' in patch:
         if not s['custom']:raise ValueError('当前照片没有自定义算法')
         s['custom']['toneStage']=patch['toneStage']
@@ -21,6 +21,8 @@ def clean_preview(d,patch):
         s['custom']['params'].update({k:float(v) for k,v in patch['params'].items()})
     for key in ('points','layers','panel','look'):
         if key in patch:s[key]=patch[key]
+    if 'heal' in patch:
+        s['layers']=[*s['layers'],store.Heal.model_validate(patch['heal']).layer()]
     if 'warp' in patch:s['warp']=patch['warp']
     if 'values' in patch:store.motion.set_values(s,patch['values'])
     if 'warpEnabled' in patch:
@@ -153,8 +155,10 @@ def apply(doc,body,actor):
             if patch.shape[2]==4:
                 a=cv.multiply(a,patch[:,:,3],scale=1/65535.)
                 patch=patch[:,:,:3]
-            z=np.zeros((m['h'],m['w'],3),'uint16');z[y:y+h,x:x+w]=patch
             if not a.any():raise ValueError('补丁和当前蒙版没有交集')
+            if actor!='user' and (w,h)==(m['w'],m['h']) and a.min()==65535:
+                raise ValueError('候选图仅限局部合成，请用蒙版限定修改范围，不能整幅替换')
+            z=np.zeros((m['h'],m['w'],3),'uint16');z[y:y+h,x:x+w]=patch
             mat=np.zeros((m['h'],m['w']),'uint16');mat[y:y+h,x:x+w]=a
             s['layers'].append(dict(name=label,rgb=put(z),mask=Mask(asset=put(mat),label='限定选区').model_dump()))
     elif op=='protect':

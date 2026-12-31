@@ -31,7 +31,11 @@ async def run():
             info=await s.call_tool('pc_get',{'doc':doc['id'],'compact':True})
             data=info.structured_content or json.loads(info.content[0].text)
             assert 'codexPanel' not in data  # This client explicitly requested quiet mode.
-            assert set(data['photoGuidance'])=={'instructions','tools'}
+            assert set(data['photoGuidance'])=={'instructions','tools','toolPolicy'}
+            policy=data['photoGuidance']['toolPolicy']
+            assert policy in init.instructions and '自主判断是否使用 ImageGen' in policy
+            assert '本地方法能可靠达到目标时，不调用 ImageGen' in policy
+            assert 'heal' in data['photoGuidance']['tools']['OpenCV · 局部修复']['call']
             assert data['photoGuidance']['instructions']==studio.request('prompts')['settings']['instructions']
             assert data['rev']==doc['rev'] and 'strokeCount' in data['mask'] and 'state' not in data
             for source,fmt in [('mask','PNG'),('current','JPEG')]:
@@ -43,5 +47,10 @@ async def run():
             preview=await s.call_tool('pc_view',{'doc':doc['id'],'rect':[12,12,128,128],
                 'patch':{'warp':{'title':'Preview','controls':[{'id':'test','label':'test','value':1,'pulls':[{'x':60,'y':60,'dx':5,'r':30}]}]}}})
             assert not preview.is_error and preview.content[0].type=='image'
+            heal=await s.call_tool('pc_view',{'doc':doc['id'],'rect':[58,58,5,5],
+                'patch':{'heal':{'spots':[[60,60,4]]}}})
+            assert not heal.is_error and heal.content[0].type=='image'
+            with Image.open(io.BytesIO(base64.b64decode(heal.content[0].data))) as image:
+                assert image.size==(5,5) and image.format=='PNG'
             assert studio.get(doc['id'])['rev']==doc['rev']
 if __name__=='__main__':asyncio.run(run())

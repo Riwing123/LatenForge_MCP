@@ -1,7 +1,7 @@
 export type Point={x:number,y:number,dx:number,dy:number,r:number,name:string}
 export type Stroke={kind:'brush'|'polygon'|'path',radius:number,mode:'add'|'subtract',points:[number,number][],path?:string,opacity?:number}
 export type Mask={label:string,asset:string|null,feather:number,invert:boolean,strokes:Stroke[]}
-export type Layer={mask:Mask,name:string,enabled:boolean,opacity:number,color:string,rgb:string|null,mode:string}
+export type Layer={mask:Mask,name:string,enabled:boolean,opacity:number,color:string,rgb:string|null,mode:string,heal?:boolean}
 export type Meta={id:string,name:string,rev:number,w:number,h:number,raw:boolean,info:Record<string,any>,closed?:boolean}
 export type State={warp?:import('./Warp').Warp,look?:{asset:string,name:string,strength:number,afterCustom?:boolean}|null,tone:Record<string,number>,mask:Mask,points:Point[],layers:Layer[],panel:string,master:string,dt:any[],protection:any,custom:any}
 export type PanelReview={status:'ok'|'warning'|'incomplete',frames:number,flags:string[][],suggestAfter:boolean}

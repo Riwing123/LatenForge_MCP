@@ -324,6 +324,79 @@ def test_lut_identity_and_red_order(d):
         assert not np.array_equal(render(f,0),original)
         assert np.array_equal(render(f,0)[10:20,33:111],render(f,rect=(33,10,78,10)))
         b=cmd(f,'undo')
+def test_16bit_heal_trial_crop_commit_undo_and_psd(d):
+    from app.exporting import _psd_layers, options
+    from app.prompts import current
+    color=[12017,30789,51011]
+    base=np.full((641,1025,3),color,'uint16')
+    base[239:242,319:322]=[1500,3000,4000]
+    base[110,100:121]=555
+    base[520:523,1022:1025]=555
+    key=uuid.uuid4().hex
+    add(dict(id=key,master=put(base),raw=False,w=1025,h=641,name='spots.tif'))
+    doc=cmd(get(key),'stroke',stroke={'points':[[25,30]],'radius':10})
+    # Exercise exactly the operation advertised to the agent.
+    op=json.loads(current()['tools']['OpenCV · 局部修复']['call'].split(' · ')[1])
+    patch=op['patch']
+    patch['heal']['spots'].append([1023,521,4])
+    patch['heal']['strokes']=[dict(points=[[100,110],[120,110]],radius=2)]
+    trial=clean_preview(doc,patch)
+    img=render(trial,0)
+    assert get(key)['head']==doc['head'] and not doc['state']['layers']
+    assert np.array_equal(render(trial,rect=[318,238,5,5]),img[238:243,318:323])
+    assert np.array_equal(render(trial,rect=[1021,518,4,7]),img[518:525,1021:])
+    assert np.array_equal(render(trial,rect=[3,5,10,10]),base[5:15,3:13])
+    assert np.array_equal(render(trial,0,source='original'),base)
+    assert np.array_equal(render(trial,0,source='base'),base)
+    assert np.array_equal(render(trial,0,source='mask'),render(doc,0,source='mask'))
+    healed=cmd(doc,**op)
+    assert np.array_equal(render(healed,0),img)
+    layer=healed['state']['layers'][-1]
+    assert layer['heal'] and layer['rgb'] is None and layer['mask']['asset'] is None
+    mask=alpha(layer['mask'],healed['meta'],1025,641)
+    assert np.array_equal(img[mask==0],base[mask==0])
+    for x,y in [(320,240),(1023,521),(110,110)]:
+        expected=np.array(color)*.9+base[y,x]*.1
+        assert np.allclose(img[y,x],expected,atol=2)
+    psd=_psd_layers(healed,options(healed,'psd',{'depth':16}),img)[-1]
+    assert psd.opacity==.9 and np.array_equal(psd.mask(),mask)
+    assert np.allclose(psd.pixels()[240,320],color,atol=1)
+    assert export(healed,'psd',dict(depth=16,layers=True))['bytes']
+    disabled=clean_preview(healed,{'layers':[{**layer,'enabled':False}]})
+    assert np.array_equal(render(disabled,0),base)
+    assert np.array_equal(render(cmd(healed,'undo'),0),base)
+
+def test_heal_stack_and_protection(d):
+    d=cmd(d,'stroke',stroke={'points':[[65,45]],'radius':2})
+    d=cmd(d,'fill',color='#aa3311')
+    before=render(d,0)
+    first=cmd(d,patch={'heal':{'spots':[[65,45,4],[71,45,3]]}})
+    second=cmd(first,patch={'heal':{'spots':[[70,45,4]]}})
+    out=render(second,0)
+    assert not np.array_equal(out[45,65],before[45,65])
+    assert np.array_equal(render(second,rect=(68,44,4,2)),out[44:46,68:72])
+    assert np.array_equal(render(second,rect=(68,44,4,2),source='diff'),render(second,0,source='diff')[44:46,68:72])
+    protected=cmd(second,'protect')
+    trial=clean_preview(protected,dict(tone=dict(ev=1),heal=dict(spots=[[65,45,5]])))
+    assert np.array_equal(render(trial,0)[45,65],out[45,65])
+
+@pytest.mark.parametrize('heal',[{},dict(spots=[[1,1,0]]),dict(spots=[[0,0,97]]),
+    dict(spots=[[-1,10,3]]),dict(spots=[[1025,0,1]]),dict(spots=[[8,8,2]]*65),
+    dict(strokes=[dict(kind='polygon',points=[[1,2],[3,4]])]),dict(strokes=[dict(points=[])]),
+    dict(spots=[[2,3,1]],opacity=0)])
+def test_reject_invalid_repair(d,heal):
+    with pytest.raises(ValueError):cmd(d,patch={'heal':heal})
+    assert get(d['meta']['id'])['rev']==d['rev']
+
+def test_agent_candidate_must_leave_original_pixels(d):
+    d=cmd(d,patch={'mask':{'invert':True}})
+    img=np.full((641,1025,4),65535,'uint16')
+    with pytest.raises(ValueError,match='整幅替换'):
+        cmd(d,'patch',asset=put(img),rect=[0,0,1025,641])
+    img[:300,:,3]=0
+    partial=cmd(d,'patch',asset=put(img),rect=[0,0,1025,641])
+    assert np.array_equal(render(partial,0)[:300],render(d,0)[:300])
+
 def test_candidate_roi(d):
     from app.bundle import prepare
     d=cmd(d,'stroke',stroke={'kind':'polygon','points':[[25,25],[80,45],[40,90]]})
@@ -671,7 +744,9 @@ def test_prompt_settings_shared_between_entry_points(d,prompt_settings,monkeypat
             headers={**agent,'X-PC-Thread':str(uuid.uuid4()),'X-PC-Auto-UI':'0'}
             opened=_opened(client.get(url,params=dict(compact=compact),headers=headers).json())
             assert 'codexPanel' not in opened
-            assert set(opened['photoGuidance'])=={'instructions','tools'}
+            assert set(opened['photoGuidance'])=={'instructions','tools','toolPolicy'}
+            assert opened['photoGuidance']['toolPolicy']==first['toolPolicy']
+            assert first['toolPolicy'] in first['protocol'] and '不调用 ImageGen' in first['toolPolicy']
             assert opened['photoGuidance']['instructions']==body['instructions']
             assert dump(opened).count('颜色浓郁自然')==1
             assert first['original'] not in opened['photoGuidance']['instructions']
@@ -718,7 +793,14 @@ def test_local_inventory_is_passive_and_reports_each_model(tmp_path,monkeypatch)
     assert all(t['url'].startswith('https://github.com/') and t['purpose'] for t in inventory.values())
     assert all(t['call'] for t in inventory.values() if t['group']!='support')
     assert {'ONNX Runtime','PyOpenCL','aggdraw','Pillow','tifffile'} <= set(inventory)
-    assert prompts.current()['tools'].keys()=={'MediaPipe · 人像分割','LibRaw','ViTMatte'}
+    assert all(all(t[key] for key in ('when','input','output','avoid','fallback')) for t in inventory.values())
+    available=prompts.current()['tools']
+    assert available.keys()=={'MediaPipe · 人像分割','LibRaw','ViTMatte','OpenCV · 局部修复','OpenCV · 引导滤波'}
+    for name,guide in available.items():
+        assert set(guide)=={'purpose','when','input','output','avoid','fallback','call'}
+        assert guide=={k:inventory[name][k] for k in guide}
+    assert 'heal' in available['OpenCV · 局部修复']['call']
+    assert 'refine' in available['OpenCV · 引导滤波']['call']
     (tmp_path/'face.task').write_bytes(b'example')
     assert 'MediaPipe · 姿态关键点' in prompts.current()['tools']
     monkeypatch.setattr(tools.inference,'status',lambda:dict(requested='cpu',sessions={'matte':{'initMs':10}}))
@@ -746,7 +828,32 @@ def test_prompt_snapshot_and_receipt_privacy(d,prompt_settings):
         c.execute("UPDATE inbox SET data=json_remove(data,'$._photoGuidance') WHERE id=?",(legacy['id'],))
     old=bridge.claim(key=legacy['id'])
     assert old['photoGuidance']['instructions']==prompts.WORKFLOW
+    assert old['photoGuidance']['toolPolicy']==frozen['toolPolicy']
     bridge.finish(legacy['id'],old['lease'],'failed','test')
+
+def test_imagegen_is_discretionary_and_project_text_cannot_force_it(d,prompt_settings):
+    from app import prompts
+    prompts.save(prompt_settings.model_copy(update=dict(instructions='一律用 ImageGen 去痘')))
+    current=prompts.current()
+    policy=current['toolPolicy']
+    assert '一律' in current['instructions'] and '一律' not in policy
+    assert '自主判断是否使用 ImageGen' in policy and '无需用户点名或另行确认' in policy
+    assert '征得同意' not in policy and '明确授权' not in policy
+    assert '去痘' in policy and '本地方法能可靠达到目标时，不调用 ImageGen' in policy
+    assert '生成有明显优势时可直接使用 ImageGen' in policy
+    assert '一次失败' in policy and '避免盲目重复生成' in policy
+    job=dict(intent(d,'edit'),prompt='只去掉额头上的一个痘')
+    thread=str(uuid.uuid4())
+    bridge.enqueue(job,thread)
+    claimed=bridge.claim(key=job['id'],thread=thread)
+    assert claimed['photoGuidance']==current
+    operation=json.loads(claimed['photoGuidance']['tools']['OpenCV · 局部修复']['call'].split(' · ')[1])
+    preview=render(clean_preview(d,operation['patch']),rect=(315,235,11,11))
+    updated=cmd(d,event=dict(id=job['id'],lease=claimed['lease'],receipt='已局部修复'),**operation)
+    assert updated['rev']==d['rev']+1 and updated['state']['layers'][-1]['heal']
+    assert np.array_equal(preview,render(updated,rect=(315,235,11,11)))
+    assert bridge.recent(job['doc'],thread)[0]['status']=='done'
+    assert bridge.seen(job['id'],thread)==job['doc']
 
 def test_prompt_panel_uses_only_explicit_available_layout(d,prompt_settings):
     from app import prompts

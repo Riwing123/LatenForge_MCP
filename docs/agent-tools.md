@@ -1,5 +1,27 @@
 # Latent Forge 修图接口速查
 
+选图后先读 `photoGuidance.toolPolicy` 和 `tools`。队列任务以领取时的快照为准。每项可调用的本地工具都说明适用条件、输入、结果、限制、备选方案和入口。[调用边界](../AGENTS.md#工具调用边界)独立于用户保存的工作指令。
+
+## 局部修复
+
+去痘、去灰尘或处理细线时，先在原尺寸裁片上定位。以下坐标仅作演示，按照片修改。可以只传 `spots` 或只传 `strokes`。使用正向全图坐标，即使预览指定了 `rect`，也不减去裁片偏移。
+
+```python
+patch = {"heal": {
+    "spots": [[320, 240, 5]],
+    "strokes": [{"points": [[350, 260], [372, 266]], "radius": 2}],
+    "opacity": 0.9
+}}
+pc_view(doc, rect=[280, 200, 130, 110], patch=patch)
+operation = {"op": "edit", "patch": patch, "title": "局部修复"}
+```
+
+检查结果后，直接任务用 `pc_edit(doc, rev, operation)`，队列任务只用一次 `pc_apply_event` 连同回执提交。每个点为 `[x,y,半径]`，半径为 1–96 像素，每层最多 64 笔，每笔最多 512 个点。含取样边缘的修复窗口总面积上限为 400 万像素。过长的线条应分段处理。
+
+修复使用笔触下方的图层合成结果，独立于当前选区，保留保护区。在「图层」可开关、排序、调整透明度或删除修复层。需要保留纹理时缩小笔触、从同图仿制或写单图算法。原片信息充足时优先用本地方法。确需新增或重建局部内容时，依据 `toolPolicy` 自主判断是否使用 ImageGen。
+
+## 其他操作
+
 - 工作台按需启动。手动运行 `.\Start-PhotoCore.cmd` 仅启动服务。`.\pc.cmd doctor` 和 `.\pc.cmd docs` 可查询服务、计算设备和当前文档。
 - Python 接口在 [photocore.py](../photocore.py)。工程的 `.venv\Scripts\python.exe` 已安装 NumPy。使用 `Studio().get(doc)` 读取版本和现有面板。修改以 `rev` 为基准，`head` 标识历史节点。用户接管或出现版本冲突时，保留用户的新状态。
 - 用 `s.view(doc, rect=[x,y,w,h], format='png')` 读取全分辨率局部。预览可附加 `patch={'warp': plan}` 或 `patch={'values': values}`，不写历史。几何坐标以正向画布全尺寸像素为准。SDK 的 `s.landmarks` 默认返回像素坐标，MCP 的 `pc_landmarks` 和 HQ-SAM 提示点使用归一化坐标。
