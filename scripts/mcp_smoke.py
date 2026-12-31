@@ -17,6 +17,11 @@ async def run():
             names=[t.name for t in (await s.list_tools()).tools]
             assert {'pc_design','pc_field','pc_compute','pc_contexts','pc_next_event','pc_finish_event','pc_apply_event','pc_canvas','pc_connect','pc_link','pc_progress'}<=set(names)
             print(names)
+            assert {'pc_get_aesthetics','pc_set_aesthetics'}<=set(names)
+            prefs=await s.call_tool('pc_get_aesthetics',{})
+            assert not prefs.is_error
+            current=prefs.structured_content or json.loads(prefs.content[0].text)
+            assert current==studio.aesthetics()
             diagnostic=await s.call_tool('pc_compute',{})
             assert not diagnostic.is_error
             assert not (await s.call_tool('pc_contexts',{})).is_error
@@ -31,7 +36,9 @@ async def run():
             info=await s.call_tool('pc_get',{'doc':doc['id'],'compact':True})
             data=info.structured_content or json.loads(info.content[0].text)
             assert 'codexPanel' not in data  # This client explicitly requested quiet mode.
-            assert set(data['photoGuidance'])=={'instructions','tools','toolPolicy'}
+            if current['text'] or current['references']:
+                assert data['photoGuidance']['aesthetics']==current
+            else:assert 'aesthetics' not in data['photoGuidance']
             policy=data['photoGuidance']['toolPolicy']
             assert policy in init.instructions and '自主判断是否使用 ImageGen' in policy
             assert '本地方法能可靠达到目标时，不调用 ImageGen' in policy

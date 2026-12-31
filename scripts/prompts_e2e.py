@@ -73,6 +73,70 @@ def run(studio,project):
                            ('全局提示词','默认组合','新建方案','本次生效','启用提示词'))
             a.bring_to_front()
             shot('project')
+            assert studio.aesthetics()==dict(revision=0,text='',references=[])
+            assert 'aesthetics' not in studio.get(key)['photoGuidance']
+            click('审美偏好')
+            prefs=a.get_by_label('审美偏好',exact=True)
+            expect(prefs).to_have_value('')
+            shot('aesthetics-empty')
+            prefs.fill('高光保留细节')
+            click('添加例图')
+            address=a.get_by_label('例图地址 1',exact=True)
+            expect(address).to_be_focused()
+            expect(button(a,'保存偏好')).to_be_disabled()
+            address.evaluate("""el=>{
+             const data=new DataTransfer()
+             data.setData('text/plain','"D:/照片/高 光.jpg"\\nhttps://example.org/blue.jpg')
+             el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}))
+            }""")
+            expect(address).to_have_value('D:/照片/高 光.jpg')
+            a.get_by_label('例图说明 1',exact=True).fill('雪山高光的层次')
+            a.get_by_label('例图说明 2',exact=True).fill('只参考天空的颜色')
+            click('项目基础工作指令')
+            expect(editor(a)).to_have_value(original)
+            click('审美偏好')
+            expect(prefs).to_have_value('高光保留细节')
+            click('保存偏好')
+            saved()
+            assert studio.aesthetics()['references'][1]['address']=='https://example.org/blue.jpg'
+            prefs.press('Control+End')
+            click('插入引用 #1')
+            expect(prefs).to_have_value('高光保留细节 #1 ')
+            prefs.press('Control+s')
+            saved()
+            shot('aesthetics')
+            click('添加例图')
+            a.get_by_label('例图地址 3',exact=True).fill(r'd:\照片\高 光.jpg')
+            expect(button(a,'保存偏好')).to_be_disabled()
+            click('放弃修改')
+            click('添加例图')
+            a.get_by_label('例图地址 3',exact=True).fill('H:/暖光.jpg')
+            click('添加例图')
+            a.get_by_label('例图地址 4',exact=True).fill('H:/溪谷.png')
+            find=a.get_by_placeholder('搜索编号、说明或地址')
+            find.fill('溪谷')
+            expect(a.locator('.pm-ref')).to_have_count(1)
+            find.fill('天空')
+            expect(a.locator('.pm-ref-number')).to_have_text('#2')
+            find.clear()
+            click('放弃修改')
+            click('移除例图 #1')
+            expect(a.locator('.pm-preferences [role=status]')).to_contain_text('#1')
+            click('保存偏好')
+            saved()
+            assert [r['id'] for r in studio.aesthetics()['references']]==[2]
+            prefs.fill('保留这个草稿')
+            studio.save_aesthetics(studio.aesthetics()['revision'],text='Codex 代填')
+            expect(a.locator('.pm-actions')).to_contain_text('其他窗口已更新')
+            expect(prefs).to_have_value('保留这个草稿')
+            click('载入新版本')
+            expect(prefs).to_have_value('Codex 代填')
+            for w,h in ((1440,900),(960,780),(820,840)):
+                a.set_viewport_size(dict(width=w,height=h))
+                assert a.locator('.pm-preferences').evaluate('el=>el.scrollWidth<=el.clientWidth')
+                assert a.locator('.pm-scroll').evaluate('el=>el.scrollWidth<=el.clientWidth')
+            a.set_viewport_size(dict(width=1186,height=974))
+            click('项目基础工作指令')
             assert initial['toolPolicy'] in initial['protocol']
             expect(a.locator('.pm-policy summary')).to_have_text('本地优先，按需使用 ImageGen')
             a.locator('.pm-policy summary').click()
@@ -138,6 +202,7 @@ def run(studio,project):
             ticket=studio.next_event(doc=key)
             assert ticket['prompt']=='只移走电线'
             assert ticket['photoGuidance']['instructions']==custom
+            assert ticket['photoGuidance']['aesthetics']['text']=='Codex 代填'
             assert ticket['photoGuidance']['toolPolicy']==initial['toolPolicy']
             assert 'heal' in ticket['photoGuidance']['tools']['OpenCV · 局部修复']['call']
             studio.finish(ticket,status='failed',receipt='QA')
@@ -155,6 +220,7 @@ def run(studio,project):
             saved()
             expect(editor(b)).to_have_value(original)
             assert studio.get(key)['photoGuidance']['instructions']==original
+            assert studio.aesthetics()['references'][0]['id']==2
             for w,h in ((1440,900),(1186,904),(960,780),(820,840)):
                 a.set_viewport_size(dict(width=w,height=h))
                 assert a.locator('.pm-scroll').evaluate('el => el.scrollWidth <= el.clientWidth')
@@ -163,6 +229,10 @@ def run(studio,project):
                 shot(str(w))
             a.locator('.pm-top .language').click()
             expect(a.get_by_role('heading',name='System prompts')).to_be_visible()
+            click('Aesthetic preferences')
+            expect(a.get_by_label('Aesthetic preferences',exact=True)).to_have_value('Codex 代填')
+            shot('preferences-en')
+            click('Project instructions')
             expect(a.locator('.pm-policy summary')).to_contain_text('ImageGen as needed')
             a.locator('.pm-policy summary').click()
             expect(a.locator('.pm-policy p')).to_contain_text('No separate request or confirmation is needed')
@@ -198,6 +268,6 @@ if __name__=='__main__':
             proc.stdin.close()
             proc.wait(timeout=10)
         subprocess.run([ROOT/'.venv/Scripts/python.exe','-B','-c',
-            "from app.prompts import current; assert current()['instructions']=='## QA persist'"],
+            "from app.prompts import current; assert current()['instructions']=='## QA persist'; assert current()['aesthetics']['references'][0]['id']==2"],
             cwd=ROOT,env=env,check=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         print('PASS Markdown reloaded by a new process')

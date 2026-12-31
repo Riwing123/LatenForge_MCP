@@ -1,5 +1,6 @@
-"""One Markdown workflow per studio. Never write project text into agent config."""
+"""One Markdown workflow per studio, with optional visual preferences."""
 from pydantic import Field, field_validator
+from . import aesthetics
 from .local_tools import inventory
 from .media import ROOT
 from .state import Base, Conflict, db
@@ -31,15 +32,22 @@ def guidance(settings):
              if t['status'] != 'missing'}
     return dict(toolPolicy=TOOL_POLICY, tools=tools, instructions=settings.instructions)
 
+def snapshot(c):
+    result = guidance(load(c))
+    prefs = aesthetics.load(c)
+    if prefs['text'] or prefs['references']:
+        result['aesthetics'] = prefs
+    return result
+
 def current():
     with db() as c:
-        settings = load(c)
-    return guidance(settings)
+        return snapshot(c)
 
 def inspect_settings():
     with db() as c:
         settings = load(c)
-    return dict(settings=settings, original=WORKFLOW, protocol=PROTOCOL, toolPolicy=TOOL_POLICY, tools=inventory())
+        prefs = aesthetics.load(c)
+    return dict(settings=settings, aesthetics=prefs, original=WORKFLOW, protocol=PROTOCOL, toolPolicy=TOOL_POLICY, tools=inventory())
 
 def save(settings):
     with db(True) as c:

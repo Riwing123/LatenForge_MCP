@@ -3,6 +3,7 @@ import {ArrowLeft,Check,ChevronDown,ExternalLink,FileText,LockKeyhole,RefreshCw,
 import {api} from './api'
 import {lang,tr} from './i18n'
 import {guideEn,policyEn} from './toolGuide.en'
+import {AestheticPreferences,indexError,type Aesthetics} from './AestheticPreferences'
 import './prompts.css'
 
 type Settings={revision:number,instructions:string}
@@ -11,7 +12,7 @@ type Tool={
  when:string, input:string, output:string, avoid:string, fallback:string,
  status:'loaded'|'installed'|'missing', missing:string[], call:string
 }
-type Snapshot={settings:Settings,original:string,protocol:string,toolPolicy:string,tools:Tool[]}
+type Snapshot={settings:Settings,aesthetics:Aesthetics,original:string,protocol:string,toolPolicy:string,tools:Tool[]}
 type Props={visible:boolean,close:()=>void,photo?:string,language:React.ReactNode}
 const t=(zh:string,en:string)=>lang==='zh'?zh:en
 const limit=12000
@@ -97,6 +98,8 @@ export function PromptManager({visible,close,photo,language}:Props){
  const title=useRef<HTMLHeadingElement>(null)
  const [data,setData]=useState<Snapshot>()
  const [draft,setDraft]=useState<Settings>()
+ const [preferences,showPreferences]=useState(false)
+ const [styleDraft,setStyleDraft]=useState<Aesthetics>()
  const [saving,setSaving]=useState(false)
  const [loading,setLoading]=useState(false)
  const [error,setError]=useState('')
@@ -113,9 +116,12 @@ export function PromptManager({visible,close,photo,language}:Props){
    setLoading(true)
    try{
     const next:Snapshot=await api('prompts',undefined,false,signal)
-    if(!next.settings.instructions||!next.original||!next.protocol||!next.toolPolicy)throw Error(t('请重启工作台服务以加载新版工作指令。','Restart the studio to load project instructions.'))
+    if(!next.settings.instructions||!next.original||!next.protocol||!next.toolPolicy||!next.aesthetics)throw Error(t('请重启工作台服务以加载新版工作指令。','Restart the studio to load project instructions.'))
     if(!signal.aborted){
-     setData(old=>old&&old.settings.revision>next.settings.revision?old:next)
+     setData(old=>old?{...next,
+      settings:old.settings.revision>next.settings.revision?old.settings:next.settings,
+      aesthetics:old.aesthetics.revision>next.aesthetics.revision?old.aesthetics:next.aesthetics
+     }:next)
      setError('')
     }
    }catch(e:any){if(!signal.aborted)setError(e.message)}
@@ -127,19 +133,28 @@ export function PromptManager({visible,close,photo,language}:Props){
   return ()=>{pending?.abort();window.removeEventListener('pc-prompts',read);window.removeEventListener('focus',read)}
  },[visible,retry])
  const value=draft||data?.settings
- const conflict=value?.revision!==data?.settings.revision
- const invalid=!value?.instructions.trim()||value.instructions.length>limit
+ const style=styleDraft||data?.aesthetics
+ const activeDraft=preferences?styleDraft:draft
+ const conflict=preferences?style?.revision!==data?.aesthetics.revision:value?.revision!==data?.settings.revision
+ const invalid=preferences?indexError(style?.references||[]):
+  (!value?.instructions.trim()||value.instructions.length>limit?t('工作指令不能为空','Instructions cannot be empty'):'')
  function edit(instructions:string){
   setConfirm(false)
   if(value&&data)setDraft(instructions===data.settings.instructions?undefined:{...value,instructions})
  }
  async function save(){
-  if(!draft||saving||conflict||invalid)return
+  if(!activeDraft||saving||conflict||invalid)return
   setSaving(true);setError('');setConfirm(false)
   try{
-   const result=await api('prompts',draft)
-   setData(old=>old&&old.settings.revision<=result.settings.revision?{...old,settings:result.settings}:old)
-   setDraft(undefined)
+   if(preferences){
+    const result:Aesthetics=await api('prompts/aesthetics',styleDraft)
+    setData(old=>old&&old.aesthetics.revision<=result.revision?{...old,aesthetics:result}:old)
+    setStyleDraft(undefined)
+   }else{
+    const result=await api('prompts',draft)
+    setData(old=>old&&old.settings.revision<=result.settings.revision?{...old,settings:result.settings}:old)
+    setDraft(undefined)
+   }
   }catch(e:any){setError(e.message)}
   finally{setSaving(false)}
  }
@@ -166,20 +181,27 @@ export function PromptManager({visible,close,photo,language}:Props){
   </div>
   <div className="pm-scroll">
    {error&&<div className="pm-error" role="alert">{error}<button onClick={reload}><RefreshCw/>{t('重新加载','Reload')}</button></div>}
-   {value&&data?<div className="pm-page">
+   {value&&style&&data?<div className="pm-page">
     <section className="pm-writing">
      <div className="pm-heading">
-      <h2><label htmlFor="pm-text">{t('项目基础工作指令','Project instructions')}</label></h2>
-      {confirm?<div className="pm-confirm">
+      <div className="pm-sections" role="group" aria-label={t('编辑栏目','Editors')}>
+       <button aria-pressed={!preferences} data-dirty={!!draft} disabled={saving}
+        onClick={()=>{showPreferences(false);setConfirm(false)}}>{t('项目基础工作指令','Project instructions')}</button>
+       <button aria-pressed={preferences} data-dirty={!!styleDraft} disabled={saving}
+        onClick={()=>{showPreferences(true);setConfirm(false)}}>{t('审美偏好','Aesthetic preferences')}</button>
+      </div>
+      {!preferences&&(confirm?<div className="pm-confirm">
        <button onClick={()=>setConfirm(false)}>{t('取消','Cancel')}</button>
        <button onClick={()=>edit(data.original)} disabled={saving||conflict}>{t('确认恢复','Confirm reset')}</button>
       </div>:<button onClick={()=>setConfirm(true)} disabled={saving||conflict||value.instructions===data.original}>
        <RotateCcw/>{t('恢复默认','Reset to default')}
-      </button>}
+      </button>)}
      </div>
+     {preferences?<AestheticPreferences value={style} saving={saving}
+      change={next=>setStyleDraft(JSON.stringify(next)===JSON.stringify(data.aesthetics)?undefined:next)}/>:<>
      <p className="pm-summary">{confirm?t('恢复会替换编辑框中的内容，保存后生效。','Reset replaces the draft. Save to apply it.'):t('整个工作台共用。保存后从下一次修图开始生效。','Shared across the studio. Saved changes apply to new edits.')}</p>
      <div className="pm-editor">
-      <textarea id="pm-text" aria-describedby="pm-format" value={value.instructions} spellCheck={false}
+      <textarea id="pm-text" aria-label={t('项目基础工作指令','Project instructions')} aria-describedby="pm-format" value={value.instructions} spellCheck={false}
        maxLength={limit} readOnly={saving} onChange={e=>edit(e.target.value)}/>
       <div className="pm-format" id="pm-format">
        <FileText/>Markdown
@@ -190,6 +212,7 @@ export function PromptManager({visible,close,photo,language}:Props){
       <summary><LockKeyhole/>{t('工作台协议','Studio protocol')}<span>{t('原片保护、ImageGen 与接管规则 · 只读','Originals, ImageGen and handoff · Read only')}</span><ChevronDown/></summary>
       <div tabIndex={0}>{data.protocol}</div>
      </details>
+     </>}
     </section>
     <LocalTools tools={data.tools} policy={data.toolPolicy} reload={reload} loading={loading}/>
    </div>:!error&&<p role="status">{t('正在读取工作指令…','Loading instructions…')}</p>}
@@ -197,14 +220,15 @@ export function PromptManager({visible,close,photo,language}:Props){
   {data&&<div className="pm-bottom"><div className="pm-actions">
    <div role="status">
     {saving?t('正在保存…','Saving…'):conflict?<span className="pm-warning">{t('其他窗口已更新，已保留本地草稿。','Changed elsewhere. Your draft is kept.')}</span>:
-     draft?<span className="pm-warning">{invalid?t('工作指令不能为空','Instructions cannot be empty'):t('有未保存的修改','Unsaved changes')}</span>:
+     activeDraft?<span className="pm-warning">{invalid||t('有未保存的修改','Unsaved changes')}</span>:
+     (draft||styleDraft)?<span className="pm-warning">{draft?t('工作指令尚未保存','Unsaved instructions'):t('审美偏好尚未保存','Unsaved preferences')}</span>:
      <span className="pm-saved"><Check/>{t('已保存','Saved')}</span>}
    </div>
-   {draft&&<button disabled={saving} onClick={()=>{setDraft(undefined);setError('');setConfirm(false)}}>
+   {activeDraft&&<button disabled={saving} onClick={()=>{if(preferences)setStyleDraft(undefined);else setDraft(undefined);setError('');setConfirm(false)}}>
     {conflict?t('载入新版本','Load latest'):t('放弃修改','Discard changes')}
    </button>}
-   <button className="pm-primary" disabled={!draft||saving||conflict||invalid} onClick={save} aria-keyshortcuts="Control+S">
-    {t('保存修改','Save changes')}<kbd aria-hidden="true">Ctrl+S</kbd>
+   <button className="pm-primary" disabled={!activeDraft||saving||conflict||!!invalid} onClick={save} aria-keyshortcuts="Control+S">
+    {preferences?t('保存偏好','Save preferences'):t('保存修改','Save changes')}<kbd aria-hidden="true">Ctrl+S</kbd>
    </button>
   </div></div>}
  </main>

@@ -14,7 +14,7 @@ from .media import ROOT,PROJECT,OBJECTS,CACHE,EXPORT,RAW,TYPES,Path,cv,np,encode
 from .state import get,catalog,add,history,filmstrip,Conflict
 from .pixels import render,big_lock,export
 from .actions import apply,clean_preview
-from . import vision,darktable,library,compute,inference,warp,storage,custom,looks,panel_review,prompts
+from . import vision,darktable,library,compute,inference,warp,storage,custom,looks,panel_review,prompts,aesthetics
 
 PORT=int(os.getenv('PHOTOCORE_PORT','7926'))
 HOSTS=[f'127.0.0.1:{PORT}',f'localhost:{PORT}']
@@ -122,6 +122,16 @@ def docs():return catalog()
 @app.get('/api/prompts')
 def read_prompts():
     return prompts.inspect_settings()
+
+@app.get('/api/prompts/aesthetics')
+def read_aesthetics():
+    return aesthetics.read()
+
+@app.post('/api/prompts/aesthetics')
+async def save_aesthetics(body:aesthetics.Update):
+    result=await run_in_threadpool(aesthetics.save,body)
+    await push(dict(event='prompts',aestheticsRevision=result['revision']))
+    return result
 
 @app.post('/api/prompts')
 async def save_prompts(body:prompts.Settings):

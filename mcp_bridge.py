@@ -1,6 +1,7 @@
 """Read/write the same project as the local UI, via stdio MCP. Never execute code from panel markup."""
-import base64
+import base64,json
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ImageContent
 from photocore import ROOT, Studio
 
@@ -55,6 +56,31 @@ def pc_canvas(doc:str,base:int,panel_rev:int,scenes:list[dict],text:str|None=Non
 def pc_docs()->list[dict]:
     """Local document IDs, camera metadata and source dimensions."""
     return s.docs()
+
+@m.tool()
+def pc_get_aesthetics()->dict:
+    """Read the studio's aesthetic preferences and numbered examples for managing preferences.
+    No photo is needed. For queued edits use only the claimed photoGuidance snapshot."""
+    return s.aesthetics()
+
+@m.tool()
+def pc_set_aesthetics(revision:int,text:str|None=None,references:list[dict]|None=None)->dict:
+    """Only on explicit request to save visual preferences. First call pc_get_aesthetics.
+    Omit unchanged fields. Text is up to 4000 characters. If changing the index send the
+    complete list (up to 50), retain existing ids and omit id on new {address,note} entries.
+    Use absolute local image paths or HTTP(S) URLs. No images are opened or downloaded.
+    Empty text or [] clears that field. On conflict re-read before merging."""
+    try:
+        return s.save_aesthetics(revision,text=text,references=references)
+    except ValueError as exc:
+        # Return the reason without echoing FastAPI's input (private text and URLs).
+        try:
+            error=json.loads(str(exc))
+            reason=error.get('error') or error['detail'][0]['msg']
+        except (ValueError,KeyError,IndexError,TypeError,AttributeError):
+            reason='无法保存审美偏好，请读取最新版本并检查例图地址'
+        raise ToolError(reason) from None
+
 @m.tool()
 def pc_catalog(query:str='',folder:str='',offset:int=0,limit:int=24)->dict:
     """Search locally indexed photo filenames, optionally by exact folder. No image decoding."""

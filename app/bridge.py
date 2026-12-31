@@ -276,7 +276,7 @@ def enqueue(data,thread=''):
         # Freeze the workflow and available tools in the same transaction as the ticket.
         stored=dict(item,_channel=channel(thread)) if thread else dict(item)
         if event.kind=='edit':
-            stored['_photoGuidance']=prompts.guidance(prompts.load(c))
+            stored['_photoGuidance']=prompts.snapshot(c)
         elif not event.prompt.strip():
             from .designer import layout_preferences
             layout=layout_preferences(d,event.tool,prompts.load(c).instructions)

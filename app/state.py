@@ -239,6 +239,8 @@ with db(True) as c:
     CREATE TABLE IF NOT EXISTS closed_docs(doc TEXT PRIMARY KEY REFERENCES docs(id));
     CREATE TABLE IF NOT EXISTS lut_library(asset TEXT PRIMARY KEY, name TEXT NOT NULL, filename TEXT NOT NULL, hidden INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS project_instructions(id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, body TEXT);
+    CREATE TABLE IF NOT EXISTS aesthetic_preferences(id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL,
+        body TEXT NOT NULL, refs TEXT NOT NULL, next_id INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS revisions(id INTEGER PRIMARY KEY, doc TEXT, parent INTEGER, at REAL, author TEXT, title TEXT, state TEXT);
     CREATE INDEX IF NOT EXISTS rev_doc ON revisions(doc,id DESC);
     CREATE TABLE IF NOT EXISTS panels(doc TEXT PRIMARY KEY, scope TEXT, seq INTEGER, content TEXT);

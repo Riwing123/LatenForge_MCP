@@ -74,7 +74,7 @@ Edit photos in multiple conversations at once. The top of each panel lists queue
 ## Tools
 
 - **Develop RAW files and grade color** with darktable and manual adjustments. Use LibRaw to read sensor data directly.
-- **Prompts** opens one [Markdown workflow](WORKFLOW.md) shared by the project. Edit or reset it, inspect the read-only [studio protocol](AGENTS.md), and check local tools, source links and model availability. Saved changes apply to new edits.
+- **Prompts** opens the shared [Markdown workflow](WORKFLOW.md), the read-only [studio protocol](AGENTS.md) and the local tool inventory. **Aesthetic preferences** starts empty. Write your preferences or ask Codex to record them, and cite reference images by number using local paths or web addresses. Changes apply to new edits.
 - **Reuse local LUTs** in **Color → Pro → LUT library**. Import a single `.cube` to apply it immediately, or import multiple files or a folder to save them for later. Search, rename and apply LUTs across photos in the same project. Removing a library entry keeps its files and saved edits.
 - **Create masks and composites** with HQ-SAM, ViTMatte, point selections, and brush strokes. Lock pixels, import a patch, and compare lossless previews.
 - **Reshape a portrait** with multiple control points, displacement fields, protected regions, and custom adjustment channels. The agent can design a different warp for each photo.

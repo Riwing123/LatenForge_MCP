@@ -60,7 +60,13 @@ The crop remains in full document coordinates. The optional preview edge accepts
 
 For routine blemishes, preview [local repair](agent-tools.md#局部修复) with `pc_view` and commit the same `patch.heal` via an edit or an atomic ticket receipt. The agent chooses ImageGen within the requested scope when generation has a clear advantage, without a separate confirmation step. A failed local operation alone does not justify generation. ImageGen is a host tool. The studio supplies decision rules to the agent and never calls the provider itself. Its offline candidate import rejects a fully opaque full-canvas replacement by an agent, after combining the selection and candidate alpha.
 
-`GET /api/prompts` returns `settings`, `original`, `protocol` and `tools`. Save just `{revision, instructions}` via `POST /api/prompts` with 1–12,000 characters of nonblank Markdown. Stale writes return 409. Sending the original text clears the local override. The WebSocket event `prompts` carries only the revision. Re-read on reconnect. Changes live in the local project's `project_instructions` table and leave photo history and legacy `prompt_settings` untouched.
+`GET /api/prompts` returns `settings`, `aesthetics`, `original`, `protocol`, `toolPolicy` and `tools`. Save just `{revision, instructions}` via `POST /api/prompts` with 1–12,000 characters of nonblank Markdown. Stale writes return 409. Sending the original text clears the local override. The WebSocket event `prompts` carries only the changed revision (`revision` or `aestheticsRevision`). Re-read on reconnect. The separate `project_instructions` and `aesthetic_preferences` tables leave photo history and legacy `prompt_settings` untouched.
+
+### Aesthetic preferences
+
+`GET /api/prompts/aesthetics` starts with `{"revision":0,"text":"","references":[]}`. Use `POST` on the same endpoint with the current revision and either or both fields. Text accepts up to 4,000 characters. Send the complete index when changing references, preserving existing numeric IDs and omitting IDs for additions. Each of up to 50 entries has an absolute local image path or HTTP(S) URL in `address` (2,048 characters) and an optional `note` (160 characters). A deleted ID is never reassigned. Omitted fields are preserved. Send `""` or `[]` to clear a field.
+
+Only on a user request to manage preferences, use `pc_get_aesthetics` and `pc_set_aesthetics` or the SDK equivalents `Studio.aesthetics()` and `Studio.save_aesthetics(revision, text=..., references=...)`. No active document is required. The server does not fetch reference images. Nonempty preferences and addresses appear in `photoGuidance.aesthetics` for new edits, including the frozen queue snapshot. They never go to the panel designer.
 
 ## One edit, one receipt
 

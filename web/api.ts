@@ -25,7 +25,11 @@ export async function request(path:string,body?:any,signal?:AbortSignal){
  if(panelKey&&path.startsWith('bridge/'))headers['x-pc-panel']=panelKey
  if(!form&&body)headers['Content-Type']='application/json'
  const r=await fetch('/api/'+path,{method:body?'POST':'GET',headers,body:body?(form?body:JSON.stringify(body)):undefined,signal})
- if(!r.ok){const e=await r.json().catch(()=>({}));throw Error(e.error||e.detail||'本地服务暂不可用')}
+ if(!r.ok){
+  const e=await r.json().catch(()=>({}))
+  const detail=Array.isArray(e.detail)?e.detail[0]?.msg?.replace(/^Value error, /,''):e.detail
+  throw Error(e.error||detail||'本地服务暂不可用')
+ }
  return r
 }
 export async function api(path:string,body?:any,binary=false,signal?:AbortSignal):Promise<any>{

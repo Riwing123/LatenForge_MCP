@@ -773,6 +773,85 @@ def test_prompt_legacy_settings_remain_private(prompt_settings):
     finally:
         with db(True) as c:c.execute('DELETE FROM prompt_settings')
 
+@pytest.fixture
+def empty_preferences():
+    with db() as c:assert not c.execute('SELECT * FROM aesthetic_preferences').fetchall()
+    try:yield
+    finally:
+        with db(True) as c:c.execute('DELETE FROM aesthetic_preferences')
+
+def test_preferences_shared_across_ui_mcp_and_snapshots(d,empty_preferences,prompt_settings,monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import prompts,server
+    import mcp_bridge
+    doc=d['meta']['id']
+    endpoint='/api/prompts/aesthetics'
+    agent={'X-Agent':server.APIKEY,'X-PC-Auto-UI':'0'}
+    with TestClient(server.app,base_url=server.live.url,headers={'X-PC':'1'}) as client:
+        assert client.get(endpoint).status_code==403
+        assert client.post(endpoint,json=dict(revision=0,text='no')).status_code==403
+        client.get('/')
+        first=client.get('/api/prompts').json()
+        assert '重新判断每项调整的适用性' in first['original']
+        assert first['aesthetics']==dict(revision=0,text='',references=[])
+        assert 'aesthetics' not in prompts.current()
+        def request(path,body=None):
+            res=client.request('GET' if body is None else 'POST','/api/'+path,headers=agent,json=body)
+            res.raise_for_status()
+            return res.json()
+        monkeypatch.setattr(mcp_bridge.s,'request',request)
+        assert mcp_bridge.pc_get_aesthetics()==first['aesthetics']
+        jpg=r'D:\手动索引\雪 山.jpg'
+        url='https://example.org/photo?id=7'
+        prefs=mcp_bridge.pc_set_aesthetics(0,text='参考 #1 的雪色',references=[
+            dict(address='"'+jpg+'"',note=' 保留冷白 '),dict(address=url)])
+        assert prefs['references']==[dict(id=1,address=jpg,note='保留冷白'),dict(id=2,address=url,note='')]
+        assert client.post(endpoint,json=dict(revision=0,text='stale')).status_code==409
+        assert client.get('/api/prompts').json()['aesthetics']==prefs
+        for compact in (True,False):
+            opened=client.get('/api/doc/'+doc,params=dict(compact=compact),headers=agent).json()
+            assert opened['photoGuidance']['aesthetics']==prefs
+        assert '雪色' not in client.get('/api/doc/'+doc).text
+        job=intent(d,'edit')
+        public,_=bridge.enqueue(job,'studio')
+        assert '雪色' not in dump(public)
+        panel=dict(intent(d),prompt='')
+        bridge.enqueue(panel)
+        assert '雪色' not in dump(bridge.claim('panel',panel['id']))
+        prompts.save(prompt_settings)
+        assert mcp_bridge.pc_get_aesthetics()==prefs
+        assert mcp_bridge.pc_set_aesthetics(1,text='自然')['references']==prefs['references']
+        refs=[prefs['references'][1],dict(address='H:/参考图.ARW')]
+        updated=client.post(endpoint,json=dict(revision=2,references=refs)).json()
+        assert [x['id'] for x in updated['references']]==[2,3] and updated['text']=='自然'
+        claim=bridge.claim(key=job['id'],thread='studio')
+        assert claim['photoGuidance']['aesthetics']==prefs
+        assert '雪色' not in dump(bridge.recent(doc,'studio'))
+        assert mcp_bridge.pc_set_aesthetics(3,text='',references=[])==dict(revision=4,text='',references=[])
+        assert 'aesthetics' not in prompts.current()
+        assert prompts.current()['instructions']==prompt_settings.instructions
+        assert get(doc)['rev']==d['rev'] and get(doc)['head']==d['head']
+
+def test_preference_index_validation(empty_preferences):
+    from app import aesthetics
+    ref=dict(address='D:/清晨.jpg')
+    for data in [{},dict(revision=True,text='x'),dict(text='a'*4001),dict(text='\0'),dict(extra=True),
+                 dict(references=[dict(ref,id=42)]),dict(references=[dict(ref,note='a'*161)]),
+                 dict(references=[ref,dict(address=r'd:\清晨.JPG')]),
+                 dict(references=[dict(address=f'D:/{i}.jpg') for i in range(51)])]:
+        with pytest.raises(ValueError):
+            aesthetics.save(aesthetics.Update(**dict({'revision':0},**data)))
+    for address in ('', 'file:///a.txt','javascript:alert(1)','https://','https://u:secret@example.org/a',
+                    'D:/a.txt','a.jpg','/etc/passwd','D:/foo\nbar.jpg','https://example.org:bad/photo'):
+        with pytest.raises(ValueError):
+            aesthetics.Update(revision=0,references=[dict(address=address)])
+    assert aesthetics.read()['revision']==0
+    before=aesthetics.save(aesthetics.Update(revision=0,references=[ref]))
+    assert before['references'][0]['id']==1
+    with pytest.raises(ValueError):
+        aesthetics.save(aesthetics.Update(revision=1,references=[dict(ref,id=1),dict(address='/b.jpg',id=1)]))
+    assert aesthetics.read()==before
+
 def test_local_inventory_is_passive_and_reports_each_model(tmp_path,monkeypatch):
     from app import prompts,local_tools as tools
     monkeypatch.setattr(tools.vision,'MODELS',tmp_path)

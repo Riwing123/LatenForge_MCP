@@ -42,6 +42,18 @@ main.promptManager {
 .pm-heading { min-height: 36px; }
 .pm-heading button,.pm-summary { color: var(--muted); font-size: 13px; }
 .pm-heading button { padding: 0 8px; }
+.pm-writing>.pm-heading { flex: none; flex-wrap: wrap; gap: 4px 12px; }
+.pm-sections,.pm-confirm { display: flex; align-items: center; }
+.pm-sections { gap: clamp(16px,2vw,28px); }
+.pm-sections button {
+  position: relative; padding: 0 0 7px; font-size: clamp(16px,1.5vw,19px); font-weight: 550;
+  border-radius: 0; border-bottom: 2px solid transparent;
+}
+.pm-sections button[aria-pressed=true] { color: var(--text); border-color: var(--accent); }
+.pm-sections button:not(:disabled):hover { background: transparent; }
+.pm-sections button[data-dirty=true]::after {
+  content: ''; position: absolute; top: 4px; right: -9px; width: 5px; height: 5px; background: var(--accent); border-radius: 50%;
+}
 .promptManager .pm-summary { min-height: 24px; margin: 3px 0 18px; }
 .pm-summary label { display: flex; align-items: center; gap: 7px; cursor: pointer; }
 .pm-summary input { margin: 0; width: 14px; height: 14px; accent-color: white; cursor: pointer; }
@@ -65,6 +77,38 @@ main.promptManager {
 }
 .pm-format { min-height: 38px; padding: 0 18px; gap: 6px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--pm-rule); }
 .pm-format span,.promptManager summary svg:last-child { margin-left: auto; }
+.pm-preferences { min-height: 0; overflow: auto; padding: 3px 4px 14px 0; }
+.pm-preferences .pm-editor { height: clamp(162px,24dvh,290px); }
+.pm-ref-heading,.pm-ref-search,.pm-ref,.pm-add-ref { display: flex; align-items: center; gap: 10px; }
+.pm-ref-heading { justify-content: space-between; margin-top: 23px; }
+.pm-ref-heading h3 { color: var(--text); font-weight: 600; font-size: 16px; }
+.pm-ref-heading h3 span { font-size: 12px; color: var(--muted); font-weight: 400; margin-left: 8px; }
+.pm-ref-heading button { background: var(--well); color: #eee; padding: 0 11px; font-size: 13px; }
+.pm-ref-info,.pm-preferences .pm-warning { font-size: 13px; padding-block: 5px; overflow-wrap: anywhere; }
+.pm-preferences .pm-ref-info { margin: 4px 0 14px; }
+.pm-add-ref {
+  width: 100%; min-height: 148px; padding: 20px; flex-direction: column; gap: 5px;
+  border: 1px dashed #48484b; border-radius: 10px; color: #eaeaec; white-space: normal;
+}
+.pm-add-ref strong { font-weight: 550; }
+.pm-add-ref span { color: var(--muted); font-size: 13px; }
+.pm-add-ref svg { width: 23px; height: 23px; margin-bottom: 6px; color: var(--muted); }
+.pm-reference-list { display: grid; gap: 9px; }
+.pm-ref,.pm-ref-search { border-radius: 9px; background: var(--panel); border: 1px solid #373739; padding: 7px 10px; }
+.pm-ref-search { padding: 3px 13px; margin-bottom: 12px; color: var(--muted); }
+.pm-ref:focus-within,.pm-ref-search:focus-within { border-color: #a2a2a4; }
+.pm-ref>div { flex: 1; min-width: 0; }
+.pm-preferences input {
+  display: block; width: 100%; height: 32px; padding: 0 6px; border-radius: 4px; color: var(--text);
+  border: none; outline: none; background: transparent; text-overflow: ellipsis; font-size: 14px;
+}
+.pm-ref input:last-child { font-size: 13px; color: #c7c7ca; }
+.pm-ref input:focus-visible,.pm-ref-search input:focus-visible { outline: none; background: #212123; }
+.pm-preferences :is(input,textarea)::placeholder { color: #949497; opacity: 1; }
+.pm-ref-number,.pm-ref-new { color: #e0e0e2; font-size: 13px; min-width: 38px; text-align: center; }
+.pm-ref-number { background: var(--raised); }
+.pm-ref-new { color: var(--muted); }
+.pm-ref .pm-remove:not(:disabled):hover { color: #ffad94; }
 .promptManager summary { list-style: none; min-height: 46px; color: #e2e2e2; cursor: pointer; font-weight: 500; }
 .promptManager summary:hover { color: white; }
 .promptManager summary span { color: var(--muted); font-size: 12px; font-weight: 400; }

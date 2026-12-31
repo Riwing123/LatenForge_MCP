@@ -54,6 +54,15 @@ class Studio:
             return json.loads(payload) if 'json' in r.getheader('content-type','') else payload
         finally:c.close()
     def docs(self):return self.request('docs')
+    def aesthetics(self):
+        """Read the shared text and numbered reference index without selecting a photo."""
+        return self.request('prompts/aesthetics')
+    def save_aesthetics(self,revision,*,text=None,references=None):
+        """Only on user request. Omit unchanged fields. Supply the full index if editing references."""
+        body=dict(revision=revision)
+        if text is not None:body['text']=text
+        if references is not None:body['references']=references
+        return self.request('prompts/aesthetics',body)
     def index(self,path,recursive=False):return self.request('catalog/index',dict(folder=str(Path(path).resolve()),recursive=recursive))
     def catalog(self,**options):return self.request('catalog?'+urlencode(options))
     def open_source(self,key):return self.request('catalog/open/'+key,{})
