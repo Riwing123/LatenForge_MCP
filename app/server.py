@@ -14,7 +14,7 @@ from .media import ROOT,PROJECT,OBJECTS,CACHE,EXPORT,RAW,TYPES,Path,cv,np,encode
 from .state import get,catalog,add,history,filmstrip,Conflict
 from .pixels import render,big_lock,export
 from .actions import apply,clean_preview
-from . import vision,darktable,library,compute,inference,warp,storage,custom,looks
+from . import vision,darktable,library,compute,inference,warp,storage,custom,looks,panel_review,prompts
 
 PORT=int(os.getenv('PHOTOCORE_PORT','7926'))
 HOSTS=[f'127.0.0.1:{PORT}',f'localhost:{PORT}']
@@ -119,6 +119,21 @@ app.include_router(routes(push,live))
 @app.get('/api/docs')
 def docs():return catalog()
 
+@app.get('/api/prompts')
+def read_prompts():
+    return prompts.inspect_settings()
+
+@app.post('/api/prompts')
+async def save_prompts(body:prompts.Settings):
+    result=await run_in_threadpool(prompts.save,body)
+    await push(dict(event='prompts',revision=result['settings'].revision))
+    return result
+
+def opened(request,d):
+    if request.state.actor=='agent':
+        d=dict(d,photoGuidance=prompts.current())
+    return live.with_panel(request,d)
+
 class Selection(BaseModel):
     model_config=ConfigDict(extra='forbid',strict=True)
     ids:list[Annotated[str,StringConstraints(pattern=r'^[a-f0-9]{32}$')]]=Field(min_length=1)
@@ -163,7 +178,7 @@ async def select_source(key:str,request:Request):
     d=await run_in_threadpool(library.select,key)
     request.state.imported=d['meta']['id']
     await push({'event':'library'})
-    return live.with_panel(request,d)
+    return opened(request,d)
 @app.get('/api/doctor')
 def diag():
     return dict(project=str(PROJECT),compute=compute.status(),custom=custom.pool.status(),inference=inference.status(),develop=darktable.diagnostic,pid=os.getpid(),libraw=rawpy.libraw_version,darktable=darktable.EXE.exists(),
@@ -171,14 +186,23 @@ def diag():
 @app.get('/api/doc/{doc}')
 def read(doc:str,request:Request,compact:bool=False):
     d=get(doc)
-    if not compact:return live.with_panel(request,d)
+    if not compact:return opened(request,d)
     def summary(mask):
         return dict(label=mask['label'],asset=mask['asset'],invert=mask['invert'],
                     feather=mask['feather'],strokeCount=len(mask['strokes']))
-    return live.with_panel(request,{**{key:d[key] for key in ('rev','head','paused','panelRev')},
+    return opened(request,{**{key:d[key] for key in ('rev','head','paused','panelRev','panelReview','panelSuggestAfter') if key in d},
+            **({'toneStage':d['state']['custom'].get('toneStage','before')} if d['state'].get('custom') else {}),
             'meta':{key:d['meta'][key] for key in ('id','name','w','h')},
             'mask':summary(d['state']['mask']),
             'layers':[dict(name=layer['name'],mask=summary(layer['mask'])) for layer in d['state']['layers']]})
+@app.post('/api/panel-review/{doc}')
+def review_panel(doc:str,body:dict):
+    d=get(doc)
+    if d['rev']!=body.get('base'):raise Conflict('版本已更新，请重新观察')
+    result=panel_review.review(d)
+    if get(doc)['rev']!=d['rev']:raise Conflict('版本已更新，请重新观察')
+    return result
+
 @app.get('/api/history/{doc}')
 def hist(doc:str):return history(doc)
 @app.get('/api/thumb/{doc}')
@@ -243,6 +267,8 @@ async def change(doc:str,body:dict,request:Request):
     # working on another photo. Refresh the result without taking their focus.
     with live.track(request,doc,body.get('op','edit'),body.get('title'),focus='event' not in body):
         d=await run_in_threadpool(apply,doc,body,actor)
+        if body.get('op')=='custom' and (d['state'].get('custom') or {}).get('panelHints'):
+            panel_review.start(d,push)
         if body.get('op')=='ui':
             await push(dict(event='panel',doc=doc,panelRev=d['panelRev']))
             return d
@@ -256,7 +282,7 @@ async def link(body:dict,request:Request):
     new=add(meta)
     request.state.imported=new
     await push({'event':'library'})
-    return live.with_panel(request,get(new))
+    return opened(request,get(new))
 @app.post('/api/field')
 def field(request:Request,file:UploadFile,width:int,height:int):
     if request.state.actor!='agent':raise HTTPException(403)

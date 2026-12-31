@@ -2,7 +2,7 @@
 import asyncio,os,logging,time
 from fastapi import APIRouter,Request,HTTPException
 from starlette.concurrency import run_in_threadpool as pool
-from . import bridge,designer,dispatch
+from . import bridge,designer,dispatch,panel_review
 from .state import get,Conflict
 
 def routes(push,live):
@@ -44,21 +44,27 @@ def routes(push,live):
         if item['kind']=='panel' and item['status']=='done':
             await push(dict(event='panel',doc=item['doc']))
     async def design(key):
-        async with workers:
-            job=await pool(bridge.claim,'panel',key)
-            if not job:return
-            await signal(job)
-            try:
-                d=await pool(get,job['doc'])
-                draft=await pool(designer.generate,designer.describe(d,job))
-                panel=designer.compile_panel(d,draft)
-                result=await pool(bridge.finish,key,job['lease'],'done','',panel)
+        job=await pool(bridge.claim,'panel',key)
+        if not job:return
+        await signal(job)
+        try:
+            d=await pool(get,job['doc'])
+            desc=designer.describe(d,job)
+            panel_review.start(d,push)
+            draft=designer.quick_layout(desc)
+            if draft is None:
+                # Local layouts never queue behind model turns.
+                async with workers:
+                    if (await pool(bridge.dispatch_status,key))['status']!='running':return
+                    draft=await pool(designer.generate,desc)
+            panel=designer.compile_panel(d,draft)
+            result=await pool(bridge.finish,key,job['lease'],'done','',panel)
+        except Conflict:return
+        except Exception as exc:
+            log.warning('Panel designer failed (%s)',type(exc).__name__)
+            try:result=await pool(bridge.finish,key,job['lease'],'failed','designer_unavailable')
             except Conflict:return
-            except Exception as exc:
-                log.warning('Panel designer failed (%s)',type(exc).__name__)
-                try:result=await pool(bridge.finish,key,job['lease'],'failed','designer_unavailable')
-                except Conflict:return
-            await signal(result)
+        await signal(result)
     def deliver(key,thread):
         if bridge.dispatch_status(key)['status']=='queued':
             return dispatch.deliver(key,thread,port)
@@ -125,7 +131,9 @@ def routes(push,live):
             if item:
                 await signal(item)
                 if item['kind']=='panel':
-                    item['brief']=designer.describe(await pool(get,item['doc']),item)
+                    d=await pool(get,item['doc'])
+                    item['brief']=designer.describe(d,item)
+                    panel_review.start(d,push)
                 return item
             if time.monotonic()>=deadline:return None
             await asyncio.sleep(.35)

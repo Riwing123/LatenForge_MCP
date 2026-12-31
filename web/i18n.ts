@@ -8,6 +8,7 @@ export function setLanguage(next:Language){
 }
 document.documentElement.lang=lang==='zh'?'zh-CN':'en'
 const en:Record<string,string>={
+'系统提示词':'System prompts','提示词':'Prompts',
 '请先建立选区':'Make a selection first.','请检查导出参数':'Check your export options.','请输入有效的文件名，不含路径或结尾空格':'Enter a filename without paths or trailing spaces.',
 '超出 PSD 尺寸或图层限制':'PSD size or layer limit exceeded.','PSD 超过 2 GB，请缩小尺寸、改用 8 位或合并图层':'PSD exceeds 2 GB. Reduce size, use 8-bit or flatten layers.',
 '导出尺寸过大，请缩小尺寸':'Reduce the output dimensions.','导出目录不可用':'The export directory is unavailable.','同名文件过多，请修改文件名':'Too many duplicates. Choose another filename.',
@@ -44,6 +45,9 @@ const en:Record<string,string>={
 '导入 LUT (.cube)':'Import LUT (.cube)','导入 LUT':'Import LUT','应用 LUT':'Apply LUT','LUT 强度':'LUT intensity','照片已更新，请从 LUT 库重新选择':'Photo updated. Select the LUT again from the library.',
 'LUT 库':'LUT library','本地 LUT 库':'Local LUT library','导入文件夹':'Import folder','本地目录':'Local folder','复制目录':'Copy path','已复制 LUT 目录':'LUT folder path copied','请选中下方路径手动复制':'Select and copy the folder path manually.',
 '打开目录':'Open folder','请复制 LUT 目录路径':'Copy the LUT folder path instead.','LUT 目录不可用':'LUT folder unavailable','LUT 名称已存在':'LUT name already in use.',
+'整体调色':'Tone','整体调色顺序':'Global tone order','算法前':'Before effect','算法后':'After effect','试调检查':'Check','在小图上试调，不改变照片':'Test small previews without editing the photo',
+'用 + 组合双轴，逗号分隔控件':'Use + to pair axes and commas to separate controls',
+'建议将整体调色放在算法后，保留算法的输入颜色。':'Consider applying tone after the effect to preserve its input colors.','此算法依赖输入颜色或亮度，可先试调检查。':'This effect depends on input color or brightness. Try a preview check.','试调时出现疑似直边色块。':'Test adjustments revealed possible hard-edged patches.','试调检查未完成。':'Preview check incomplete.','小图试调未发现新增直边色块。':'No new hard-edged patches found in small previews.',
 '单选直接应用，多选仅入库':'One file applies immediately. Multiple files only go into the library.','单选直接应用，多选或导入文件夹仅入库。换照片后可在这里复用。':'Import one file to apply it. Import multiple files or a folder to save them here for any photo.',
 '新增':'Added','重复':'Duplicates','失败':'Failed','搜索 LUT':'Search LUTs','未找到匹配的 LUT':'No matching LUTs','LUT 名称':'LUT name','重命名':'Rename','保存名称':'Save name','移出 LUT 库':'Remove from LUT library','确认移出':'Remove',
 '仅移出列表，保留文件和已应用的效果。':'Files and edits are kept. Only the library entry is removed.','请输入 1 到 96 个字符的 LUT 名称':'Enter a LUT name of 1 to 96 characters.','LUT 已移出库':'LUT already removed from the library.',

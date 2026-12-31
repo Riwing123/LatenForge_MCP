@@ -10,7 +10,10 @@ from . import custom, darktable
 def clean_preview(d,patch):
     s=deepcopy(d['state'])
     if not patch: return d
-    if set(patch)-{'tone','points','mask','layers','panel','params','look','warp','values','warpEnabled'}:raise ValueError('需使用专用命令处理此属性')
+    if set(patch)-{'tone','points','mask','layers','panel','params','look','warp','values','warpEnabled','toneStage'}:raise ValueError('需使用专用命令处理此属性')
+    if 'toneStage' in patch:
+        if not s['custom']:raise ValueError('当前照片没有自定义算法')
+        s['custom']['toneStage']=patch['toneStage']
     if 'tone' in patch:s['tone'].update(patch['tone'])
     if 'mask' in patch:s['mask'].update(patch['mask'])
     if 'params' in patch:
@@ -175,7 +178,8 @@ def apply(doc,body,actor):
         if meta is not None:
             k=safe_id(meta['hash'])
             if not (custom.TRUSTED/k).is_file():raise ValueError('算法未经本机确认')
-            meta={'hash':k,'params':{k:float(v) for k,v in meta['params'].items()}}
+            meta={'hash':k,'params':{k:float(v) for k,v in meta['params'].items()},
+                  **{key:meta[key] for key in ('toneStage','panelHints') if key in meta}}
         s.update(custom=meta,panel=body.get('panel',DEFAULT_PANEL))
         test=clean_preview(d,{'panel':s['panel']})
         render(test,400)

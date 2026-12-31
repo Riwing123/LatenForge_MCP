@@ -13,11 +13,14 @@ import {Aperture,SlidersHorizontal,Brush,ScanFace,Layers3,History,Camera,Undo2,R
 import {Act,api,Doc,Meta,Point,Tool,tools,toneLabels,neutral,presets,hasMask,panelKey} from './api'
 import {Library} from './Library'
 import {LutLibrary} from './LutLibrary'
+import {PanelCheck} from './PanelCheck'
+import {PromptManager} from './PromptManager'
+import {MessageSquareText} from 'lucide-react'
 import {ExportDialog} from './ExportDialog'
 import {Canvas,Prompts} from './Canvas'
 import {Sl} from './Slider'
 import {WarpEditor,Compute,Region,Warp} from './Warp'
-const icons={智能面板:Sparkles,调色:SlidersHorizontal,蒙版:Brush,修形:ScanFace,图层:Layers3,暗房:Aperture,历史:History}
+const icons={智能面板:Sparkles,调色:SlidersHorizontal,蒙版:Brush,修形:ScanFace,图层:Layers3,暗房:Aperture,历史:History,系统提示词:MessageSquareText}
 // Keep saved looks renderable while the preset browser is disabled.
 const enableLooks=false
 const tabs=(['智能','专业','预设'] as const).filter(t=>enableLooks||t!=='预设')
@@ -53,6 +56,12 @@ function App(){
  const [portrait,setPortrait]=useState<Choice[]>([])
  const viewer=useRef<HTMLElement>(null)
  const inspector=useRef<HTMLElement>(null)
+ const [promptOpen,setPromptOpen]=useState(false)
+ const promptButton=useRef<HTMLButtonElement>(null)
+ const closePrompts=()=>{
+   setPromptOpen(false)
+   requestAnimationFrame(()=>promptButton.current?.focus({preventScroll:true}))
+ }
  const draggingSlider=useRef<{input:HTMLInputElement,cancelled:boolean}|null>(null)
  const deferred=useRef<Doc|null>(null),[pins,togglePins]=useState(true)
  const [library,showLibrary]=useState(false)
@@ -78,7 +87,7 @@ function App(){
    return()=>window.removeEventListener('pc-panel',resetPortrait)
  },[])
  const active=useRef<Doc|null>(null),file=useRef<HTMLInputElement>(null),patch=useRef<HTMLInputElement>(null),writing=useRef(false)
- const blocked=!!(doc?.paused||job||library||exp||prompts.length||portrait.length||Object.keys(preview).length)
+ const blocked=!!(promptOpen||doc?.paused||job||library||exp||prompts.length||portrait.length||Object.keys(preview).length)
  const queue=useEditQueue()
  const live=useActivity(doc?.meta.id||'',blocked,queue.editing)
  const strip=useRef<HTMLDivElement>(null)
@@ -111,6 +120,12 @@ function App(){
   if(!editing)deferred.current=null
   active.current=d;D(d)
   if(!editing||old?.visual!==d.visual)clear()
+ }
+ function receiveReview(id:string,visual:string,schema:string,review:Doc['panelReview']){
+   const current=active.current
+   if(!current||current.meta.id!==id||current.visual!==visual||current.schema!==schema)return
+   active.current={...current,panelReview:review}
+   D(active.current)
  }
  async function list(){
   const version=++listVersion.current
@@ -162,13 +177,14 @@ function App(){
    let alive=true,retry:any,ws:WebSocket
    function connect(){
     ws=new WebSocket('ws://'+location.host+'/events')
-    ws.onopen=()=>{N(true);live.connect(ws);queue.refresh();const d=active.current;if(d)open(d.meta.id);window.dispatchEvent(new Event("pc-inbox"))}
+    ws.onopen=()=>{N(true);live.connect(ws);queue.refresh();const d=active.current;if(d)open(d.meta.id);window.dispatchEvent(new Event("pc-inbox"));window.dispatchEvent(new Event('pc-prompts'))}
     ws.onclose=()=>{N(false);live.connect(null);if(alive)retry=setTimeout(async()=>{
       try{await fetch('/',{cache:'no-store'})}catch{}
       if(alive){connect();list().catch(()=>{})}
     },1600)}
     ws.onmessage=e=>{
       const m=JSON.parse(e.data)
+      if(m.event==='prompts'){window.dispatchEvent(new Event('pc-prompts'));return}
       if(m.event==='activity'){live.receive(m,open);return}
       if(m.event==='library')list().catch(e=>E(e.message))
       if(m.event==='catalog')catalogChanged(v=>v+1)
@@ -179,6 +195,7 @@ function App(){
         return
       }
       if(m.event==='inbox')window.dispatchEvent(new Event('pc-inbox'))
+      if(m.event==='panelReview')receiveReview(m.doc,m.visual,m.schema,m.review)
       if(m.event==='panel')open(m.doc)
       if(m.event==='doc'&&m.rev>active.current!.rev&&(m.actor==='agent'||!writing.current)){
         open(m.doc)
@@ -204,6 +221,7 @@ function App(){
    finally{writing.current=false;W('')}
  }
  function go(tool:Tool){
+   if(tool==='系统提示词'){setPromptOpen(true);return}
    flush();showVectors(false);showWarpDiff(false);Q(tool)
    M(tool==='蒙版'?'hq':tool==='修形'?'warp':'pan');O(tool==='蒙版');C(false);Y(false)
    if(tool==='智能面板'||tool==='调色')inspector.current?.scrollTo(0,0)
@@ -248,7 +266,7 @@ function App(){
  function cycle(dir:number){if(!job&&docs.length)choosePhoto(docs[(index+dir+docs.length)%docs.length].id)}
  useEffect(()=>{
     const key=(e:KeyboardEvent)=>{
-      if(library||exp)return
+      if(library||exp||promptOpen)return
       if(e.key==='Escape'){
         X(false);E('');Z(null);C(false)
         if(draggingSlider.current)draggingSlider.current.cancelled=true
@@ -263,11 +281,12 @@ function App(){
     }
     window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key)
  })
+ const language=<button className="language" title={tr(lang==='zh'?'English':'简体中文')} onClick={()=>{setLanguage(lang==='zh'?'en':'zh');redraw(x=>x+1)}}>{tr(lang==='zh'?'EN':'中')}</button>
  const head=<header><div className="logo"><img src="/assets/aperture.svg" alt=""/><h1>Latent Forge</h1></div>
   <div className="source"><span>{tr(doc?.meta.name||'工作室')}</span><span>{doc?.meta.raw?'RAW':doc?.meta.name.split('.').pop()?.toUpperCase()}</span></div>
   <div className="stamp"><i className={online?'online':''}/>{tr(!online?'离线':job||(doc?.paused?'已接管':doc?tr('已保存 · V')+doc.rev:'已连接'))}</div>
   <div className="headBtns">
-   <button className="language" title={tr(lang==='zh'?'English':'简体中文')} onClick={()=>{setLanguage(lang==='zh'?'en':'zh');redraw(x=>x+1)}}>{tr(lang==='zh'?'EN':'中')}</button>
+   {language}
    <Compute/>
    <button disabled={!doc?.undo||!!job} onClick={()=>act('undo','撤销')} title={tr("撤销 (Ctrl Z)")}><Undo2/></button>
    <button disabled={!doc?.redo||!!job} onClick={()=>act('redo','重做')} title={tr("重做 (Ctrl Shift Z)")}><Redo2/></button>
@@ -279,14 +298,17 @@ function App(){
   <input ref={file} type="file" multiple hidden accept=".arw,.cr2,.dng,.cr3,.nef,.jpg,.jpeg,.tiff,.tif,.webp,.png,.raf,.orf" onChange={e=>upload(e.target.files)}/>
   <input ref={patch} hidden type="file" accept="image/jpeg,image/png,image/tiff" onChange={e=>upload(e.target.files,true)}/>
  </header>
- const notices=<>{library&&<Library docs={allDocs} catalogVersion={catalogVersion} refresh={list}
+ const notices=<><PromptManager visible={promptOpen} close={closePrompts} photo={doc?.meta.name} language={language}/>
+  {library&&<Library docs={allDocs} catalogVersion={catalogVersion} refresh={list}
    choose={d=>{showLibrary(false);setDoc(d);queue.seen(d.meta.id,d.rev).catch(e=>E(e.message));list().catch(e=>E(e.message))}}
    close={()=>showLibrary(false)} upload={()=>file.current?.click()}/>}
   {exp&&doc&&<ExportDialog key={doc.meta.id} doc={doc} setJob={W} close={()=>X(false)}
     done={result=>{X(false);Z(result)}}/>}
   {(err||note||download)&&<div className="toast" role="status">{tr(err||note)||(download&&<a href={'/api/files/'+encodeURIComponent(download.name)} download title={download.path}>{tr("已保存 ")}{download.name}{tr(" · 下载副本")}</a>)}<button title={tr("关闭提示")} onClick={()=>{E('');T('');Z(null)}}><XIcon/></button></div>}</>
- if(!doc)return <>{notices}{head}<EditStatus docs={allDocs} items={queue.items} current="" choose={choosePhoto} disabled={!!job}/>
-   <div className="empty"><img width="52" src="/assets/aperture.svg" alt="Latent Forge"/><h2>{tr("打开照片开始编辑")}</h2><p>{tr("支持 JPEG、TIFF、PNG 与相机 RAW")}</p><button className="primary" disabled={!!job} onClick={()=>file.current?.click()}>{tr(job||'从本机导入')}</button><button onClick={()=>showLibrary(true)}>{tr("本地图库")}</button></div><LiveStatus activity={live.activity}/></>
+ if(!doc)return <>{notices}{!promptOpen&&<>{head}<EditStatus docs={allDocs} items={queue.items} current="" choose={choosePhoto} disabled={!!job}/>
+   <div className="empty"><img width="52" src="/assets/aperture.svg" alt="Latent Forge"/><h2>{tr("打开照片开始编辑")}</h2><p>{tr("支持 JPEG、TIFF、PNG 与相机 RAW")}</p><button className="primary" disabled={!!job} onClick={()=>file.current?.click()}>{tr(job||'从本机导入')}</button><button onClick={()=>showLibrary(true)}>{tr("本地图库")}</button>
+    <button ref={promptButton} onClick={()=>go('系统提示词')}><MessageSquareText/>{tr('系统提示词')}</button>
+   </div><LiveStatus activity={live.activity}/></>}</>
  const {meta,state:s}=doc,tone={...s.tone,...preview.tone},mask={...s.mask,...preview.mask},pts:Point[]=preview.points||s.points,point=pts[selected],layers=preview.layers||s.layers
  const plan:Warp|undefined=preview.warp||s.warp
  const countPins=s.points.length+(plan?.controls.reduce((count,c)=>count+c.pulls.length,0)||0)
@@ -334,7 +356,7 @@ function App(){
  </div>
  const scenes=scenesFor(doc)
  const interactive=(scene:Scene,scale=1)=><InteractiveCanvas scene={scene} key={meta.id+':'+scene.id}
-   width={meta.w} height={meta.h} scale={scale} overlay={!!scene.overlay} lang={lang}
+   width={meta.w} height={meta.h} scale={scale} overlay={!!scene.overlay} lang={lang} controlLabels={doc.controlLabels}
    read={key=>readField(doc,preview,key)} change={patch=>{
      if(writing.current||active.current?.visual!==doc.visual)return
      clearTimeout(timer.current);pr.current=updateFields(doc,pr.current,patch);V(pr.current)
@@ -382,6 +404,9 @@ function App(){
  {(tool==='智能面板'||tool==='调色')&&<>
    <div className="tabs">{tabs.map(t=><button className={tab===t?'selected':''} key={t} onClick={()=>selectTab(t)}>{tr(t)}</button>)}</div>
    {enableLooks&&tab==='预设'?<>{filmPanel}<Presets doc={doc} apply={edit}/></>:<>
+    {s.custom&&<PanelCheck key={meta.id+doc.visual} doc={doc} report={E}
+      receive={r=>receiveReview(meta.id,doc.visual,doc.schema,r)}
+      change={toneStage=>edit({toneStage},'整体调色顺序')}/>}
     {tab==='专业'&&<>{lutPanel}<Histogram values={hist} meta={meta}/></>}
     <div className="sectionTitle"><strong>{tab==='智能'?<><Sparkles/>{tr("智能面板")}</>:<><Settings2/>{tr("基础调色")}</>}</strong>
     <button title={tr("重置影调")} onClick={()=>edit({tone:neutral},'重置影调')}><RotateCcw/></button></div>
@@ -458,25 +483,26 @@ function App(){
    <button className="block" onClick={()=>act('reset','恢复初始照片')}>{tr("还原初始状态")}</button>
  </>}
  </>
- return <>{notices}<main onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(!job)upload(e.dataTransfer.files)}}>
+ return <>{notices}<main hidden={promptOpen} inert={promptOpen} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(!job)upload(e.dataTransfer.files)}}>
  <div className="studioTop">{head}
    <EditStatus docs={allDocs} items={queue.items} current={meta.id} choose={choosePhoto} disabled={!!job}/>
  </div>
  <div className="work">
    <nav>{tools.map(name=>{
      const Icon=icons[name]
-     return <button key={name} aria-pressed={tool===name} aria-label={tr(name)} title={tr(name)} onClick={()=>go(name)}>
-       <Icon/>{tr(name==='智能面板'&&lang==='en'?'智能':name)}
+     return <button key={name} ref={name==='系统提示词'?promptButton:undefined} aria-pressed={tool===name} aria-label={tr(name)} title={tr(name)} onClick={()=>go(name)}>
+       <Icon/>{tr(name==='系统提示词'?'提示词':name==='智能面板'&&lang==='en'?'智能':name)}
      </button>
    })}</nav>
    <section className="viewer" ref={viewer}>
     <Canvas frame={frame} renderScenes={scale=>tool==='智能面板'&&pins&&scenes.filter(v=>v.overlay).map(v=>interactive(v,scale))} vectors={vectors} warpDiff={!!plan&&warpDiff} region={region} key={meta.id} doc={doc} act={act} tool={tool} mode={mode} overlay={overlay} size={size} showDiff={diff} selected={selected} select={I} prompts={prompts} setPrompts={G} focus={focus} compare={compare} setCompare={C} buttons={zoom} report={E} hist={H} busy={!!job} patch={preview}/>
     <LiveStatus activity={live.activity} trial={!!frame}/>
    </section>
-   <aside ref={inspector}><Bridge viewer={viewer} follow={live.follow} toggleFollow={live.toggle} doc={doc} key={meta.id+panelKey} tool={tool} person={person} point={selected}
+   <aside ref={inspector}><Bridge viewer={viewer} follow={live.follow} toggleFollow={live.toggle} doc={doc} key={meta.id+panelKey}
+     tool={tool} person={person} point={selected}
      portrait={tool==='修形'?portrait:[]}
      clearPreset={c=>setPortrait(old=>old===portrait?(c?old.filter(item=>item!==c):[]):old)}
-     region={region} report={E} show={()=>go('智能面板')}/>
+     region={region} report={E} show={()=>{setPromptOpen(false);go('智能面板')}}/>
     <fieldset key={tool} disabled={!!job}
       onPointerDownCapture={({target})=>{
         draggingSlider.current=target instanceof HTMLInputElement&&target.type==='range'?{input:target,cancelled:false}:null

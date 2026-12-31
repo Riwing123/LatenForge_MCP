@@ -362,9 +362,13 @@ def test_codex_panel_for_link_catalog_and_existing_doc(tmp_path,monkeypatch):
         doc=linked['id']
         panel={'placement':'right','target':{'type':'browser','url':server.live.url+'?doc='+doc}}
         assert linked['codexPanel']==panel
+        from app import prompts
+        assert linked['photoGuidance']==prompts.current()
+        assert 'ImageGen' in prompts.PROTOCOL
         bridge.s.index(tmp_path)
         source=bridge.pc_catalog(folder=str(tmp_path))['items'][0]
         assert bridge.pc_open(source['id'])['codexPanel']==panel
+        assert bridge.pc_open(source['id'])['photoGuidance']==linked['photoGuidance']
         for compact in (False,True):
             assert bridge.pc_get(doc,compact)['codexPanel']==panel
         assert all('codexPanel' not in row for row in bridge.pc_docs())
@@ -628,6 +632,271 @@ from app import bridge,designer
 
 def intent(d,kind='panel'):
     return dict(id=uuid.uuid4().hex,client='unit-test',kind=kind,doc=d['meta']['id'],rev=d['rev'],tool='tone',prompt='warm')
+
+@pytest.fixture
+def prompt_settings():
+    from app import prompts
+    with db(True) as c:
+        assert not c.execute('SELECT * FROM project_instructions').fetchall()
+    try:
+        yield prompts.Settings(revision=0,instructions='## 修图\n颜色浓郁自然\n- 水面强度滑块排在最前')
+    finally:
+        with db(True) as c:c.execute('DELETE FROM project_instructions')
+
+def test_prompt_settings_shared_between_entry_points(d,prompt_settings,monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import prompts,server
+    from mcp_bridge import _opened
+    monkeypatch.setattr(server.live,'enabled',True)
+    doc=d['meta']['id']
+    url='/api/doc/'+doc
+    agent={'X-Agent':server.APIKEY,'X-PC-Thread':str(uuid.uuid4())}
+    with TestClient(server.app,base_url=server.live.url,headers={'X-PC':'1'}) as client:
+        assert client.get('/api/prompts').status_code==403
+        client.get('/')
+        first=client.get('/api/prompts').json()
+        assert first['settings']==dict(revision=0,instructions=first['original'])
+        assert first['original']==(ROOT/'WORKFLOW.md').read_text(encoding='utf8').strip()
+        assert first['protocol']==(ROOT/'AGENTS.md').read_text(encoding='utf8').strip()
+        assert 'ImageGen' in first['protocol'] and 'codexPanel' in first['protocol']
+        assert 'photoGuidance' not in client.get(url).json()
+        before=client.get(url,headers=agent).json()
+        assert before['photoGuidance']==prompts.current()
+        body=prompt_settings.model_dump()
+        saved=client.post('/api/prompts',json=body).json()
+        assert saved['settings']['revision']==1
+        assert client.post('/api/prompts',json=body).status_code==409
+        assert client.get('/api/prompts').json()['settings']==saved['settings']
+        for compact in (True,False):
+            headers={**agent,'X-PC-Thread':str(uuid.uuid4()),'X-PC-Auto-UI':'0'}
+            opened=_opened(client.get(url,params=dict(compact=compact),headers=headers).json())
+            assert 'codexPanel' not in opened
+            assert set(opened['photoGuidance'])=={'instructions','tools'}
+            assert opened['photoGuidance']['instructions']==body['instructions']
+            assert dump(opened).count('颜色浓郁自然')==1
+            assert first['original'] not in opened['photoGuidance']['instructions']
+        for patch in (dict(enabled=True),dict(profiles=[]),dict(sectionNotes={}),dict(protocol='change'),
+                      dict(revision='1'),dict(instructions='x'*12001),dict(instructions='  \n'),dict(instructions='\0')):
+            assert client.post('/api/prompts',json=dict(saved['settings'],**patch)).status_code==422
+        reset=client.post('/api/prompts',json=dict(revision=1,instructions=first['original'])).json()
+        assert reset['settings']['revision']==2
+        assert client.get(url,headers=agent).json()==before
+        with db() as c:assert c.execute('SELECT body FROM project_instructions').fetchone()[0] is None
+        assert get(doc)['rev']==d['rev'] and get(doc)['head']==d['head']
+
+def test_prompt_legacy_settings_remain_private(prompt_settings):
+    from app import prompts
+    legacy=dump(dict(enabled=True,globalPrompt='旧偏好',revision=4,profiles=[dict(text='旧方案')]))
+    with db(True) as c:
+        c.execute('CREATE TABLE IF NOT EXISTS prompt_settings(id INTEGER PRIMARY KEY, data TEXT)')
+        c.execute('INSERT INTO prompt_settings VALUES(1,?)',(legacy,))
+    try:
+        assert prompts.current()['instructions']==prompts.WORKFLOW
+        prompts.save(prompt_settings)
+        assert '旧偏好' not in str(prompts.inspect_settings()) and '旧方案' not in dump(prompts.current())
+        with db() as c:assert c.execute('SELECT data FROM prompt_settings').fetchone()[0]==legacy
+    finally:
+        with db(True) as c:c.execute('DELETE FROM prompt_settings')
+
+def test_local_inventory_is_passive_and_reports_each_model(tmp_path,monkeypatch):
+    from app import prompts,local_tools as tools
+    monkeypatch.setattr(tools.vision,'MODELS',tmp_path)
+    monkeypatch.setattr(tools.darktable,'EXE',tmp_path/'missing.exe')
+    monkeypatch.setattr(tools,'find_spec',lambda name:True)
+    monkeypatch.setattr(tools.inference,'status',lambda:dict(requested='cpu',sessions={}))
+    monkeypatch.setattr(tools.inference,'runtime',lambda:pytest.fail('Do not start inference'))
+    monkeypatch.setattr(tools.vision,'session',lambda *a:pytest.fail('Do not start a model'))
+    for filename in ('encoder.onnx','selfie.tflite','pose.task','matte.onnx'):
+        (tmp_path/filename).write_bytes(b'example')
+    inventory={t['name']:t for t in prompts.inspect_settings()['tools']}
+    assert inventory['MediaPipe · 人像分割']['status']=='installed'
+    assert inventory['MediaPipe · 姿态关键点']['missing']==['face.task']
+    assert inventory['MediaPipe · 人脸关键点']['missing']==['face.task']
+    assert inventory['HQ-SAM']['missing']==['decoder.onnx']
+    assert inventory['ViTMatte']['status']=='installed'
+    assert inventory['darktable']['status']=='missing'
+    assert all(t['url'].startswith('https://github.com/') and t['purpose'] for t in inventory.values())
+    assert all(t['call'] for t in inventory.values() if t['group']!='support')
+    assert {'ONNX Runtime','PyOpenCL','aggdraw','Pillow','tifffile'} <= set(inventory)
+    assert prompts.current()['tools'].keys()=={'MediaPipe · 人像分割','LibRaw','ViTMatte'}
+    (tmp_path/'face.task').write_bytes(b'example')
+    assert 'MediaPipe · 姿态关键点' in prompts.current()['tools']
+    monkeypatch.setattr(tools.inference,'status',lambda:dict(requested='cpu',sessions={'matte':{'initMs':10}}))
+    assert next(t for t in tools.inventory() if t['name']=='ViTMatte')['status']=='loaded'
+
+def test_prompt_snapshot_and_receipt_privacy(d,prompt_settings):
+    from app import prompts
+    saved=prompts.save(prompt_settings)
+    frozen=prompts.current()
+    job=dict(intent(d,'edit'),prompt='移去电线')
+    public,created=bridge.enqueue(job,'one')
+    assert created and 'photoGuidance' not in public
+    prompts.save(saved['settings'].model_copy(update=dict(instructions='第二版')))
+    assert bridge.enqueue(job,'one')==(public,False)
+    assert not bridge.claim(key=job['id'],thread='two')
+    claimed=bridge.claim(key=job['id'],thread='one')
+    assert claimed['prompt']=='移去电线' and claimed['photoGuidance']==frozen
+    assert prompts.current()['instructions']=='第二版'
+    for visible in (bridge.recent(job['doc'],'one'),bridge.overview('one'),bridge.dispatch_status(job['id']),
+                    bridge.finish(job['id'],claimed['lease'],'failed','test')):
+        assert '浓郁自然' not in dump(visible) and 'Guidance' not in dump(visible)
+    legacy=intent(d,'edit')
+    bridge.enqueue(legacy)
+    with db(True) as c:
+        c.execute("UPDATE inbox SET data=json_remove(data,'$._photoGuidance') WHERE id=?",(legacy['id'],))
+    old=bridge.claim(key=legacy['id'])
+    assert old['photoGuidance']['instructions']==prompts.WORKFLOW
+    bridge.finish(legacy['id'],old['lease'],'failed','test')
+
+def test_prompt_panel_uses_only_explicit_available_layout(d,prompt_settings):
+    from app import prompts
+    d=guided_panel(d)
+    s=d['state']
+    s['panel']=s['panel'].replace('粉度','水面强度')
+    controls=s['custom']['panelHints']['controls']
+    controls['custom.color']=dict(controls.pop('custom.color'),dependsOn=[])
+    commit(d['meta']['id'],d['rev'],'agent','labels',s)
+    d=get(d['meta']['id'])
+    saved=prompts.save(prompt_settings)
+    def submit(text=''):
+        item=dict(intent(d),tool='智能面板',prompt=text)
+        response,_=bridge.enqueue(item)
+        assert 'layoutPreferences' not in response
+        return item['id']
+    key=submit()
+    saved=prompts.save(saved['settings'].model_copy(update=dict(instructions=prompts.WORKFLOW)))
+    event=bridge.claim('panel',key)
+    assert event['layoutPreferences']=={'first':['custom.color']}
+    desc=designer.describe(d,event)
+    assert designer.quick_layout(desc)['sliders']==['custom.color','custom.focus']
+    assert all(s not in dump(event)+dump(desc) for s in ('浓郁自然','修图','photoGuidance'))
+    assert 'layout' not in dump(bridge.recent(d['meta']['id']))
+    original=designer.describe(d,bridge.claim('panel',submit()))
+    assert designer.quick_layout(original)['sliders']==['custom.focus','custom.color']
+    prompts.save(saved['settings'].model_copy(update=dict(instructions=prompt_settings.instructions)))
+    manual=designer.describe(d,bridge.claim('panel',submit('范围，水面强度')))
+    assert 'layoutPreferences' not in manual
+    assert designer.quick_layout(manual)['sliders']==['custom.focus','custom.color']
+    assert designer.layout_preferences(d,'调色','水色自然，山峰滑块置顶')=={}
+    desc['algorithm']['controls']['custom.color']['dependsOn']=['custom.focus']
+    assert designer.quick_layout(desc)['sliders']==['custom.focus','custom.color']
+
+def guided_panel(d):
+    key=d['meta']['id']
+    s=d['state']
+    s['custom']=dict(hash='a'*64,params=dict(color=20,focus=.4,internal=999),panelHints=dict(
+        sensitiveTo=['color'],controls={
+            'custom.color':dict(target='花瓣',dependsOn=['custom.focus']),
+            'custom.focus':dict(target='花瓣')}))
+    s['panel']=('<Slider bind="custom.focus" label="范围" min="0" max="1" step=".01" />\n'
+                '<Slider bind="custom.color" label="粉度" min="0" max="90" unit="%" />\n<CompareView />')
+    commit(key,d['rev'],'agent','custom',s)
+    return get(key)
+
+def test_panel_guidance_and_compact_defaults(d):
+    d=guided_panel(d)
+    desc=designer.describe(d,dict(tool='调色'))
+    assert 'custom.internal' not in desc['fields']
+    assert not any(k in dump(desc) for k in [d['meta']['id'],d['state']['master'],'a'*64,'test.jpg'])
+    assert desc['algorithm']['sensitiveTo']==['color']
+    draft=designer.quick_layout(desc)
+    assert draft['sliders']==['custom.focus','custom.color']
+    assert designer.quick_layout(dict(desc,brief='make a diagram')) is None
+    assert designer.quick_layout(dict(desc,brief='粉度 + 范围，曝光'))==dict(
+        pads=[dict(x='custom.color',y='custom.focus')],sliders=['tone.ev'])
+    assert designer.quick_layout(dict(desc,brief='色温＋曝光, Contrast'))['sliders']==['tone.contrast']
+    for text in ('未知 + 粉度','粉度 + 粉度','色温 + 曝光，画一条曲线','曝光,'):
+        assert designer.quick_layout(dict(desc,brief=text)) is None
+    assert designer.quick_layout(dict(desc,brief='粉度 + 曝光',labels={'custom.focus':'粉度','custom.color':'粉度'})) is None
+    parsed=designer.compile_panel(d,draft)
+    controls=parse_panel(parsed['text'],d['state']['custom'])
+    assert controls[0]['label']=='花瓣' and controls[2]['label']=='粉度'
+    assert controls[2]['unit']=='%' and controls[2]['max']==90
+    pad=designer.compile_panel(d,dict(pads=[dict(x='custom.focus',y='custom.color')]))
+    assert pad['scenes'][0]['nodes'][-1]['maxY']==90
+    with pytest.raises(ValueError):designer.compile_panel(d,dict(sliders=['custom.internal']))
+    with pytest.raises(ValueError):clean_preview(d,{'toneStage':'unknown'})
+    d['state']['custom']['panelHints']['controls']['custom.color']['dependsOn']=['custom.missing']
+    with pytest.raises(ValueError):validate(d['state'],d['meta'])
+
+def test_visual_panel_review_and_reversible_tone_order(d,monkeypatch):
+    from app import pixels,panel_review
+    def detector(img,op,document):
+        h,w=img.shape[:2]
+        # A color-dependent matte accidentally paints a hard-edged rectangle.
+        if np.max(np.abs(img[:,:,0].astype(int)-img[:,:,2]))>1000:
+            img[h//4:h*3//4,w//4:w*3//4]=[65000,3000,9000]
+        return img
+    monkeypatch.setattr(pixels,'execute_custom',detector)
+    expected=render(clean_preview(d,dict(tone=dict(temp=-24,contrast=17,ev=.1))),0)
+    d=guided_panel(d)
+    key=d['meta']['id']
+    report=panel_review.review(d)
+    assert report['suggestAfter'] and report['flags'] and report['frames']<=6
+    assert get(key)['rev']==d['rev'] and get(key)['panelRev']==d['panelRev']
+    assert designer.describe(get(key),intent(d))['algorithm']['trial']==report
+    assert panel_review.review(get(key)) is report
+    d=cmd(d,patch=dict(tone=dict(temp=-24,contrast=17,ev=.1)))
+    assert d['panelReview'] is None and not np.array_equal(render(d,0),expected)
+    job,_=bridge.enqueue(intent(d))
+    lease=bridge.claim('panel',job['id'])
+    after=cmd(d,patch={'toneStage':'after'})
+    result=bridge.finish(job['id'],lease['lease'],panel=dict(text='## stale',suggestAfter=True))
+    assert result['status']=='superseded'
+    assert np.array_equal(render(after,0),expected)
+    assert np.array_equal(render(after,rect=(7,9,80,32)),expected[9:41,7:87])
+    assert np.array_equal(tifffile.imread(export(after,'tif')['path']),expected)
+    assert panel_review.review(after)['status']=='ok'
+    assert cmd(after,'undo')['state']==d['state']
+
+def test_generation_never_waits_for_preview(d,monkeypatch):
+    import threading,time
+    from app import server,panel_review
+    from fastapi.testclient import TestClient
+    d=guided_panel(d)
+    key=d['meta']['id']
+    started,release=threading.Event(),threading.Event()
+    calls=[]
+    def check(snapshot):
+        started.set()
+        release.wait(8)
+        return dict(status='ok',frames=3,flags=[],suggestAfter=False)
+    def generate(desc):
+        calls.append(desc)
+        return dict(sliders=['custom.color'],suggestAfter=True)
+    monkeypatch.setattr(designer,'generate',generate)
+    monkeypatch.setattr(panel_review,'inspect',check)
+    monkeypatch.setenv('PHOTOCORE_PANEL_MODE','cli')
+    headers={'X-Agent':server.APIKEY,'X-PC-Auto-UI':'0'}
+    with TestClient(server.app,base_url=server.live.url,headers=headers) as client:
+        try:
+            for prompt in ['','只要粉度']:
+                data=dict(intent(d),tool='智能面板',prompt=prompt)
+                assert client.post('/api/bridge/submit',json=data).status_code==200
+                assert started.wait(1)
+                deadline=time.monotonic()+2
+                while time.monotonic()<deadline and bridge.dispatch_status(data['id'])['status'] in ('queued','running'):
+                    time.sleep(.01)
+                assert bridge.dispatch_status(data['id'])['status']=='done'
+                assert get(key)['visual']==d['visual'] and get(key)['panelReview'] is None
+            assert len(calls)==1 and get(key)['panelSuggestAfter']
+        finally:release.set()
+        assert client.post('/api/panel-review/'+key,json={'base':d['rev']}).json()['frames']==3
+        assert client.post('/api/panel-review/'+key,json={'base':d['rev']-1}).status_code==409
+        assert get(key)['rev']==d['rev'] and get(key)['panelRev']==d['panelRev']+2
+
+def test_preview_check_is_optional_and_retryable(d,monkeypatch):
+    from app import panel_review,pixels
+    def fail(*args):raise RuntimeError('not for the brief')
+    monkeypatch.setattr(pixels,'execute_custom',fail)
+    assert panel_review.review(d) is None
+    guided=guided_panel(d)
+    report=panel_review.review(guided)
+    assert report['status']=='incomplete' and 'not for the brief' not in dump(report)
+    assert not panel_review.cached(guided)
+    monkeypatch.setattr(pixels,'execute_custom',lambda img,*args:img)
+    assert panel_review.review(guided)['status']=='ok'
+    assert get(d['meta']['id'])['rev']==guided['rev']
 
 def test_portrait_selection_round_trip(d):
     a,b=str(uuid.uuid4()),str(uuid.uuid4())

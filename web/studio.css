@@ -78,6 +78,13 @@ fieldset{padding:14px 12px 24px 20px;min-width:0;border:none}
 .tabs{height:36px;gap:4px;padding:3px;border-radius:9px;background:#1c1c1c;margin-bottom:20px}
 .tabs button{flex:1;min-height:30px;border-radius:6px}
 .tabs button.selected{font-weight:600;background:#373737}
+.panelCheck{font-size:12px;margin:-6px 0 12px}
+.panelCheck>div:first-child,.panelCheck label{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.panelCheck label{color:#ddd}
+.panelCheck button{gap:4px;padding:0 5px}
+.panelCheck select{font-size:12px;color:#eee;background:#272728;border:0;border-radius:6px;min-height:30px;padding:0 4px}
+.panelCheck small{display:block;font-size:12px;color:var(--muted);line-height:1.6}
+.panelCheck small.risk{color:#ffac86}
 .lutControls{margin-bottom:14px;container-type:inline-size}
 .lutControls .line{margin:0}
 .lutControls .line span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

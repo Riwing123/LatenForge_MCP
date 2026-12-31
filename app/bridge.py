@@ -3,6 +3,7 @@ import hashlib,json,secrets,time,uuid
 from typing import Literal
 from pydantic import ConfigDict,Field
 from .state import Base,Conflict,db,dump,get,parse_panel,slider_axes
+from . import prompts
 
 class Label(Base):
     zh:str=Field(min_length=1,max_length=48)
@@ -102,13 +103,20 @@ def attach(c,d):
     text=content.get('text',s['panel'])
     scenes=content.get('scenes',[]) if content.get('schema')==schema else []
     d.update(schema=schema,panelRev=row['seq'] if row else 0,panelText=text,scenes=scenes)
+    if s.get('custom'):
+        from .panel_review import cached
+        d['panelReview']=cached(d)
+        d['controlLabels']={b['bind']:{k:b[k] for k in ('label','unit') if b.get(k)}
+                            for b in d['ui'] if b.get('bind','').startswith('custom.')}
+        d['panelSuggestAfter']=bool(content.get('schema')==schema and content.get('suggestAfter')
+                                    and s['custom'].get('toneStage','before')=='before')
     if text!=s['panel']:d['ui']=parse_panel(text,s.get('custom'),s.get('warp'))
     return d
 
-def save(c,d,text,scenes,seq):
+def save(c,d,text,scenes,seq,suggest_after=False):
     if len(text)>24000:raise ValueError('Panel too large')
     parse_panel(text,d['state'].get('custom'),d['state'].get('warp'))
-    content=dump(dict(text=text,scenes=validate_scenes(d,scenes),schema=d['schema']))
+    content=dump(dict(text=text,scenes=validate_scenes(d,scenes),schema=d['schema'],suggestAfter=suggest_after))
     doc=d['meta']['id']
     row=c.execute('SELECT seq FROM panels WHERE doc=?',(doc,)).fetchone()
     if (row[0] if row else 0)!=seq:raise Conflict('Panel was updated')
@@ -174,6 +182,8 @@ def contexts(thread=''):
 def public(r):
     data=json.loads(r['data'])
     data.pop('_channel',None)
+    data.pop('_photoGuidance',None)
+    data.pop('_layout',None)
     data.setdefault('portrait',[])  # Tickets stored before structured portrait controls.
     return dict(data,status=r['status'],at=r['at'],updated=r['updated'],receipt=r['receipt'])
 
@@ -259,9 +269,18 @@ def enqueue(data,thread=''):
                 AND json_extract(data,'$._channel')=? LIMIT 1""",(event.doc,channel(thread))).fetchone():
                 raise Conflict('这张照片已有修图请求，请等待完成或先取消')
         item=dict(payload,head=d['head'],schema=d['schema'],panelRev=d['panelRev'])
+        if event.kind=='panel':
+            item['toneStage']=(d['state'].get('custom') or {}).get('toneStage','before')
         if event.kind=='edit':
             c.execute('DELETE FROM edit_unread WHERE channel=? AND doc=?',(channel(thread),event.doc))
-        stored=dict(item,_channel=channel(thread)) if thread else item
+        # Freeze the workflow and available tools in the same transaction as the ticket.
+        stored=dict(item,_channel=channel(thread)) if thread else dict(item)
+        if event.kind=='edit':
+            stored['_photoGuidance']=prompts.guidance(prompts.load(c))
+        elif not event.prompt.strip():
+            from .designer import layout_preferences
+            layout=layout_preferences(d,event.tool,prompts.load(c).instructions)
+            if layout:stored['_layout']=layout
         c.execute("INSERT INTO inbox VALUES (?,?,?,?,?,'queued',?,'','',0)",(event.id,event.doc,event.kind,now,now,dump(stored)))
         return dict(item,status='queued',at=now,updated=now,receipt=''),True
 
@@ -295,7 +314,14 @@ def claim(kind='edit',key='',doc='',thread=''):
         if not r:return None
         token=secrets.token_urlsafe(24)
         c.execute("UPDATE inbox SET status='running',lease=?,expires=?,updated=? WHERE id=?",(token,now+600,now,r['id']))
-        return dict(public(r),lease=token,status='running',updated=now)
+        item=dict(public(r),lease=token,status='running',updated=now)
+        stored=json.loads(r['data'])
+        if kind=='edit':
+            # Never attach a later private edit to a ticket without a snapshot.
+            item['photoGuidance']=stored.get('_photoGuidance') or dict(instructions=prompts.WORKFLOW,tools={})
+        elif '_layout' in stored:
+            item['layoutPreferences']=stored['_layout']
+        return item
 
 def finish(key,token='',status='done',receipt='',panel=None,*,cancel_thread=None):
     if status not in ('cancelled','failed','done','renew'):raise ValueError('Invalid status')
@@ -314,11 +340,13 @@ def finish(key,token='',status='done',receipt='',panel=None,*,cancel_thread=None
         if r['kind']=='panel' and status=='done':
             data=public(r)
             d=get(r['doc'])
-            if d['paused'] or d['schema']!=data['schema'] or d['panelRev']!=data['panelRev']:
+            stage=(d['state'].get('custom') or {}).get('toneStage','before')
+            if d['paused'] or d['schema']!=data['schema'] or d['panelRev']!=data['panelRev'] or stage!=data.get('toneStage','before'):
                 status='superseded'
             else:
-                if not isinstance(panel,dict) or set(panel)-{'text','scenes'}:raise ValueError('Invalid panel')
+                if not isinstance(panel,dict) or set(panel)-{'text','scenes','suggestAfter'}:raise ValueError('Invalid panel')
                 if not panel.get('text') and not panel.get('scenes'):raise ValueError('Empty panel')
-                save(c,d,panel.get('text',d['panelText']),panel.get('scenes',[]),data['panelRev'])
+                suggest=panel.get('suggestAfter') is True and bool(d['state'].get('custom')) and stage=='before'
+                save(c,d,panel.get('text',d['panelText']),panel.get('scenes',[]),data['panelRev'],suggest)
         c.execute("UPDATE inbox SET status=?,receipt=?,updated=?,lease='',expires=0 WHERE id=?",(status,receipt[:360],now,key))
         return public(c.execute('SELECT * FROM inbox WHERE id=?',(key,)).fetchone())

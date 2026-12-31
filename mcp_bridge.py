@@ -2,27 +2,15 @@
 import base64
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ImageContent
-from photocore import Studio
+from photocore import ROOT, Studio
 
-m=MCPServer('PhotoCore',instructions=(
-    'For an interactive Latent Forge photo edit in Codex, use pc_link, pc_open or pc_get for the selected photo. '
-    'Before previewing or editing, call the host tool open_in_codex with the returned codexPanel object as its arguments '
-    'to show the WebUI in the current thread on the right. Keep the #pc= fragment. Reuse this panel for the task. '
-    'If the fragment is missing, pass the current CODEX_THREAD_ID as thread to pc_get and subsequent tools that support it. '
-    'For $latent-forge edit notifications follow the latent-forge skill in .agents/skills/latent-forge/SKILL.md. '
-    'Claim only the exact notified ID in the current conversation and commit with pc_apply_event. '
-    'Skip this for metadata queries, quiet runs, or if codexPanel is absent. Never launch an external browser automatically. '
-    'If the host tool is unavailable, share the local URL and continue. '
-    'Use pc_docs then pc_get for existing documents. Write with base=rev. Use full-document pixel coordinates for strokes, '
-    'normalized points for HQ-SAM. Do not overwrite a paused project. Choose tools freely, keep the original photo as the base, '
-    'use ImageGen only for reference or local composites, and never deliver a fully generated image even after reimporting or retouching it.'
-))
+# Keep the MCP bootstrap identical to the workspace protocol. Project-specific
+# Markdown arrives only with a selected document or a claimed edit.
+m=MCPServer('PhotoCore',instructions=(ROOT/'AGENTS.md').read_text(encoding='utf8'))
 s=Studio()
 
 def _opened(document):
-    meta=document['meta']
-    if 'codexPanel' not in document:return meta
-    return dict(codexPanel=document['codexPanel'],**meta)
+    return {**document['meta'],**{k:document[k] for k in ('codexPanel','photoGuidance') if k in document}}
 
 def _client(thread):
     return Studio(s.port,thread=thread) if thread else s
@@ -126,6 +114,13 @@ def pc_edit(doc:str,base:int,operation:dict)->dict:
     Use {"op":"strokes","file":"..."} for a local .path or JSON stroke array, or pass strokes directly. {"op":"stroke","index":0,"stroke":{"opacity":0.6}} patches one existing stroke."""
     result=s.edit(doc,base,**operation)
     return {k:result[k] for k in ('rev','head','paused')}
+@m.tool()
+def pc_panel_review(doc:str,base:int)->dict:
+    """Read a local panel diagnostic at this revision. No edit or model call.
+    For a custom operation, review suggested order before choosing patch={"toneStage":"after"}.
+    Old and unannotated operations keep the original "before" order."""
+    return s.panel_review(doc,base)
+
 @m.tool()
 def pc_panel(doc:str,base:int,text:str,mode:str='append',old:str='')->dict:
     """Publish complete blocks using append, replace or patch. Put one per line.

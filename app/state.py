@@ -71,6 +71,22 @@ class Look(Base):
     strength:float=Field(1,ge=0,le=1)
     # Preserve the processing order of existing recipes and history entries.
     afterCustom:bool=False
+
+class ControlHint(Base):
+    target:str=Field(min_length=1,max_length=32,pattern=r'^[\w \-·]+$')
+    dependsOn:list[str]=Field(default_factory=list,max_length=6)
+
+class PanelHints(Base):
+    sensitiveTo:list[Literal['color','luminance','geometry']]=Field(default_factory=list,max_length=3)
+    controls:dict[str,ControlHint]=Field(default_factory=dict,max_length=48)
+
+    def checked(self,custom):
+        fields=slider_axes(custom,None)
+        for name,hint in self.controls.items():
+            if not name.startswith('custom.') or name not in fields:raise ValueError('未知自定义控件')
+            if any(k==name or k not in fields for k in hint.dependsOn):raise ValueError('未知控件依赖')
+        return self.model_dump()
+
 class State(Base):
     warp:motion.Warp|None=None
     look:Look|None=None
@@ -169,6 +185,10 @@ def parse_panel(text,custom=None,plan=None):
     return blocks
 def validate(s,d):
     obj=State.model_validate(s)
+    if obj.custom is not None:
+        if obj.custom.get('toneStage','before') not in ('before','after'):raise ValueError('无效的调色顺序')
+        if 'panelHints' in obj.custom:
+            obj.custom['panelHints']=PanelHints.model_validate(obj.custom['panelHints']).checked(obj.custom)
     motion.validate(obj.warp,d)
     parse_panel(obj.panel,obj.custom,obj.warp.model_dump() if obj.warp else None)
     for p in obj.points:
@@ -204,6 +224,7 @@ with db(True) as c:
     CREATE TABLE IF NOT EXISTS docs(id TEXT PRIMARY KEY, metadata TEXT, head INTEGER, rev INTEGER, redo TEXT, paused INTEGER);
     CREATE TABLE IF NOT EXISTS closed_docs(doc TEXT PRIMARY KEY REFERENCES docs(id));
     CREATE TABLE IF NOT EXISTS lut_library(asset TEXT PRIMARY KEY, name TEXT NOT NULL, filename TEXT NOT NULL, hidden INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS project_instructions(id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, body TEXT);
     CREATE TABLE IF NOT EXISTS revisions(id INTEGER PRIMARY KEY, doc TEXT, parent INTEGER, at REAL, author TEXT, title TEXT, state TEXT);
     CREATE INDEX IF NOT EXISTS rev_doc ON revisions(doc,id DESC);
     CREATE TABLE IF NOT EXISTS panels(doc TEXT PRIMARY KEY, scope TEXT, seq INTEGER, content TEXT);

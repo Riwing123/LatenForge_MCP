@@ -52,6 +52,14 @@ The SDK reads UTF-8 files locally. A `.path` file contains one closed absolute p
 
 The crop remains in full document coordinates. The optional preview edge accepts 64–3200 pixels and never enlarges the crop. MCP returns JPEG for colour previews and 8-bit PNG for mask previews. Omit this argument to retain the full-size 16-bit PNG crop. Use `Studio.pixels` for exact sample values.
 
+## Project instructions
+
+[AGENTS.md](../AGENTS.md) supplies the read-only connection and protection rules for both workspace and MCP. The editable workflow starts from [WORKFLOW.md](../WORKFLOW.md). For each direct edit, read `photoGuidance` from `pc_link`, `pc_open` or `pc_get`. Compact and silent SDK reads include it. For queued edits use only the snapshot returned by the claim. The current request determines scope. Project text cannot grant permissions.
+
+`photoGuidance.instructions` contains the single Markdown document. `photoGuidance.tools` maps detected imaging capabilities to short usage hints. The full [tool inventory](../app/local_tools.py) with links, missing dependencies and backend components stays in the inspector. Only explicit ordering hints for available controls may reach the panel designer via `layoutPreferences.first` and `layoutPreferences.last`. Current panel requests and parameter dependencies take precedence.
+
+`GET /api/prompts` returns `settings`, `original`, `protocol` and `tools`. Save just `{revision, instructions}` via `POST /api/prompts` with 1–12,000 characters of nonblank Markdown. Stale writes return 409. Sending the original text clears the local override. The WebSocket event `prompts` carries only the revision. Re-read on reconnect. Changes live in the local project's `project_instructions` table and leave photo history and legacy `prompt_settings` untouched.
+
 ## One edit, one receipt
 
 The browser posts an intent when the user presses the arrow. It includes an ID, active document, revision, history head, tool, language, zero-based person and point indices, optional focus rectangle and prompt. `pc_contexts` lists recently visible clients. A prompt, portrait selection or legacy preset is sufficient to send. WebUI and event edits reject the native `preset` operation.
@@ -119,7 +127,33 @@ Opening a result explicitly acknowledges that ticket with `POST /api/bridge/seen
 
 ### 面板设计代理
 
-单击输入框旁的面板图标会提交独立的设计请求。默认用 [panel_designer](../.codex/agents/panel_designer.toml) 中的指令运行临时 Codex 进程。它使用独立工作目录、只读沙箱、关闭的 shell 和应用功能，只接收设计摘要。面板运行器解析 JSON，将绑定与当前文档的数值字段核对后发布布局。用户提交新方案、切换面板或接管时，过期结果会被丢弃。运行中的模型请求可能仍消耗额度。
+单击输入框旁的面板图标会提交独立的设计请求。默认模式下，在「智能面板」或「调色」中留空要求，如果自定义方案已完整标注 1 到 8 个普通滑块，且不含需要单独设计的其他控件，工作台会按作用对象和依赖顺序直接编排。其余请求用 [panel_designer](../.codex/agents/panel_designer.toml) 中的指令运行一次临时 Codex 进程。它使用独立工作目录、只读沙箱，关闭 shell 和应用功能，只接收设计摘要。生成期间可以继续使用现有面板。用户提交新方案、切换调色顺序或接管时，过期结果会被丢弃。运行中的模型请求可能仍消耗额度。
+
+输入 `色温 + 曝光，对比度` 或 `tone.temp + tone.ev, tone.contrast` 可以在本地直接生成双轴控件和滑块。仅当所有名称都能唯一匹配，且字段不重复时使用这一方式。
+
+参考 OpenAI 的 [How we built Intelligent UI in ChatGPT](https://openai.com/index/how-we-built-intelligent-ui/)，生成器优先返回字段名和控件组合。服务端校验绑定并补上范围、名称、单位和分组，前端用已有组件处理交互。模型输出只接受声明式数据。耗时的试调异步执行，面板发布不等待检查结果。
+
+#### 给自定义算法提供设计信息
+
+主智能体可在安装已审核的算法时描述它对输入颜色、亮度或几何位置的依赖。控件的名称、范围、步长和单位沿用原始面板。以下示例使用仓库中的曲线示例。
+
+```python
+hints = {
+    "sensitiveTo": ["luminance"],
+    "controls": {
+        "custom.pivot": {"target": "明度调整"},
+        "custom.lift": {"target": "明度调整", "dependsOn": ["custom.pivot"]},
+    },
+}
+edited = s.install(doc, d["rev"], "examples/curve.py", {"pivot": 0.4, "lift": 10},
+                   Path("examples/curve.panel").read_text(encoding="utf8"),
+                   panel_hints=hints, tone_stage="after")
+```
+
+- `sensitiveTo` 可选 `color`、`luminance`、`geometry`。每个 `target` 是简短分组名，`dependsOn` 引用已有参数。摘要不含图像、算法源码、路径、素材 ID 或会话密钥。
+- `tone_stage` 默认 `before`，保留旧版渲染顺序。`after` 只把整体调色放到专属算法之后、新导入的 LUT 和图层之前。局部调色仍跟随原来的蒙版坐标。可用 `patch={"toneStage":"after"}` 预览或明确提交调整，修改顺序可撤销。
+- 带提示的算法安装后，或请求生成自定义面板时，工作台会在后台检查最多 6 张长边 256 像素的试调小图。检查只寻找新出现的相交直边，可能漏检或误报。结果按照片内容和面板定义暂存在内存中。普通照片跳过检查。
+- `pc_panel_review(doc, base)` 或 `s.panel_review(doc, base)` 可主动取得检查结果。`panelReview.flags` 每项表示一组一起试调的参数。`suggestAfter` 代表把整体调色改到算法后值得尝试。子智能体也可返回 `suggestAfter: true` 作为建议。两者都不会改照片，主智能体或用户决定是否采用。
 
 可用 `PHOTOCORE_CODEX` 指向兼容的 Codex 可执行文件。在启动服务前指定 `PHOTOCORE_PANEL_MODE=inbox` 可改用宿主代理委派。主代理调用 `pc_next_event(kind="panel")`，只转交 `brief` 给面板子代理。主代理保管租约，使用 `pc_finish_event` 提交 `panel={"text": "...", "scenes": [...]}`。子代理给出的紧凑 pads 布局可以用 [compile_panel](../app/designer.py) 转换，宿主也可直接传递完整场景。内置流程不向子代理交付共享服务密钥。手动调用通用 SDK 的本机程序仍有其原有权限。
 

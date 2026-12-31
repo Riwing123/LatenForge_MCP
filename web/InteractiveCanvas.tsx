@@ -21,6 +21,7 @@ export type Scene = {
 }
 type Props = {
   scene: Scene, width: number, height: number, scale: number, overlay: boolean
+  controlLabels?:Record<string,{label?:string,unit?:string}>
   read: (field: string) => number, change: (patch: Patch) => void
   finish: () => void, cancel: () => void, lang: keyof Label
 }
@@ -89,7 +90,7 @@ export function InteractiveCanvas(props: Props) {
   return <Surface key={props.scene.id} {...props} />
 }
 
-function Surface({scene: incoming, width, height, scale, overlay, read, change, finish, cancel, lang}: Props) {
+function Surface({scene: incoming, width, height, scale, overlay, read, change, finish, cancel, lang, controlLabels}: Props) {
   const group = useRef<SVGGElement>(null)
   const handles = useRef<(SVGGElement | null)[]>([])
   const active = useRef<Gesture | null>(null)
@@ -114,9 +115,10 @@ function Surface({scene: incoming, width, height, scale, overlay, read, change, 
       if (!field) return []
       const key = field.split('.').at(-1)!
       const layer = /^layers\.(\d+)\.opacity$/.exec(field)
-      const axis = layer ? 'L' + (+layer[1] + 1) : terms[key]?.[lang] ?? key
+      const info=controlLabels?.[field]
+      const axis = layer ? 'L' + (+layer[1] + 1) : info?.label ?? terms[key]?.[lang] ?? key
       const name = bx && by ? axis : scene.nodes[i].label?.[lang] ?? axis
-      return [{field, name, text: String(+value(field).toFixed(4))}]
+      return [{field, name, text: String(+value(field).toFixed(4))+(info?.unit??'')}]
     })
   }
 

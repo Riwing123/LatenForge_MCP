@@ -114,7 +114,40 @@ with sync_playwright() as pw:
         assert at()['state']['tone']['temp']==17
         shot('panel')
         edit('reset');saved()
-        s.install(k,at()['rev'],ROOT/'examples/curve.py',{'pivot':.4,'lift':0},(ROOT/'examples/curve.panel').read_text(encoding='utf8'))
+        hints=dict(sensitiveTo=['luminance'],controls={
+            'custom.lift':dict(target='明度调整',dependsOn=['custom.pivot']),
+            'custom.pivot':dict(target='明度调整')})
+        s.install(k,at()['rev'],ROOT/'examples/curve.py',{'pivot':.4,'lift':0},
+                  (ROOT/'examples/curve.panel').read_text(encoding='utf8'),panel_hints=hints)
+        saved()
+        order=p.get_by_label('整体调色顺序',exact=True)
+        expect(order).to_have_value('before')
+        snap=at()
+        t0=time.perf_counter()
+        step('生成智能面板')
+        expect(p.get_by_text('明度调整',exact=True)).to_be_visible(timeout=5000)
+        print('Local panel click to visible ms',round((time.perf_counter()-t0)*1000))
+        assert at()['rev']==snap['rev'] and at()['panelRev']==snap['panelRev']+1
+        step('试调检查')
+        expect(btn('试调检查')).to_be_enabled()
+        assert at()['rev']==snap['rev'] and at()['panelReview']['frames']<=6
+        shot('check')
+        p.get_by_label('发给 Codex').fill('明度中心 + 明度偏移，曝光')
+        t0=time.perf_counter()
+        step('生成智能面板')
+        expect(p.locator('.pc-figure')).to_contain_text('明度中心',timeout=5000)
+        print('Named controls click to visible ms',round((time.perf_counter()-t0)*1000))
+        expect(p.locator('.pc-figure')).to_contain_text('明度偏移')
+        assert at()['rev']==snap['rev'] and at()['panelRev']==snap['panelRev']+2
+        shot('quick-pad')
+        step('生成智能面板')
+        expect(p.get_by_role('slider',name='明度偏移')).to_be_visible(timeout=5000)
+        order.select_option('after');saved(snap['rev']+1)
+        step('调色')
+        expect(order).to_have_value('after')
+        step('智能面板')
+        p.keyboard.press('Control+z');saved(snap['rev']+2)
+        expect(order).to_have_value('before')
         saved();slide('明度偏移',20)
         assert at()['state']['custom']['params']['lift']==20
         p.wait_for_timeout(1200);shot('plugin')

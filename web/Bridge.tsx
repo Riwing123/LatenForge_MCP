@@ -124,7 +124,7 @@ export function Bridge({viewer,follow,toggleFollow,doc,tool,person,point,portrai
    <form onSubmit={e=>{e.preventDefault();submit('edit')}}>
      <input maxLength={1200} aria-label={tr('发给 Codex')} placeholder={doc.paused?tr('已接管'):preset?tr('补充要求（可选）'):tr('发给 Codex')} value={text} onChange={e=>write(e.target.value)}/>
      <button type="button" className="follow" title={tr(follow?'停止跟随 Codex':'跟随 Codex')} aria-label={tr('跟随 Codex')} aria-pressed={follow} onClick={toggleFollow}><Radio/></button>
-     <button type="button" title={tr('生成智能面板')} aria-label={tr('生成智能面板')} onClick={()=>submit('panel')} disabled={sending||doc.paused}><PanelTop/></button>
+     <button type="button" title={tr('生成智能面板')+' · '+tr('用 + 组合双轴，逗号分隔控件')} aria-label={tr('生成智能面板')} onClick={()=>submit('panel')} disabled={sending||doc.paused}><PanelTop/></button>
      <button className="send" title={tr('发送')} aria-label={tr('发送')} disabled={blocked||busy||disconnected||(!text.trim()&&!preset)}><ArrowUp/></button>
    </form>
    {!!items.length&&<div className="receipts" aria-live="polite">
@@ -152,6 +152,10 @@ export function Bridge({viewer,follow,toggleFollow,doc,tool,person,point,portrai
 export function scenesFor(doc:Doc):Scene[]{
  if(doc.scenes.length)return doc.scenes
  if(doc.panelText!==doc.state.panel||doc.ui.some(b=>b.type==='Portrait'))return []
+ // A generic exposure pad can break input-dependent subject separation.
+ // Keep explicit layouts and all professional controls available.
+ const operation=doc.state.custom
+ if(operation&&operation.toneStage!=='after'&&doc.ui.some(b=>b.bind?.startsWith('custom.')))return []
  const ids=doc.state.warp?.controls.filter(c=>c.min<=-1&&c.max>=1.5).map(c=>c.id)
  if(ids&&['left','right','curve'].every(k=>ids.includes(k)))return [jaw as Scene]
  return doc.state.warp?[]:[tone as Scene]

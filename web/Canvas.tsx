@@ -32,7 +32,12 @@ export function Canvas({frame,renderScenes,vectors,warpDiff,region,doc,act,tool,
     const next=clamp(n,1,Math.max(3,4/fit))
     Z(next);B(next===1?[0,0]:[(pan[0]-x)*next/zoom+x,(pan[1]-y)*next/zoom+y])
  }
- useLayoutEffect(()=>{const o=new ResizeObserver(([e])=>A([e.contentRect.width,e.contentRect.height]));o.observe(el.current!);return()=>o.disconnect()},[])
+ useLayoutEffect(()=>{
+   // Keep the viewport and current zoom tile while settings cover the editor.
+   const o=new ResizeObserver(([{contentRect:{width,height}}])=>{if(width&&height)A([width,height])})
+   o.observe(el.current!)
+   return()=>o.disconnect()
+ },[])
  useEffect(()=>{
     if(!region)return
     const v=Math.max(fit,Math.min(3,area[0]/(1.35*region.w),area[1]/(1.35*region.h)))

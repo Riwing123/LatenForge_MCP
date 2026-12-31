@@ -131,7 +131,10 @@ class Studio:
         body=dict(format=fmt,head=head)
         if options is not None:body['options']=options
         return self.request('export/'+doc,body)
-    def install(self,doc,base,script,params,panel):
+    def panel_review(self,doc,base):
+        """Inspect a few small trial renders locally without creating an edit."""
+        return self.request('panel-review/'+doc,dict(base=base))
+    def install(self,doc,base,script,params,panel,*,tone_stage='before',panel_hints=None):
         """Only call this on locally reviewed Python. Worker has ordinary user rights."""
         data=Path(script).read_bytes()
         digest=hashlib.sha256(data).hexdigest()
@@ -141,7 +144,9 @@ class Studio:
         script.write_bytes(data)
         stamp=ROOT/'.runtime/trusted'/digest
         stamp.parent.mkdir(exist_ok=True);stamp.touch()
-        return self.edit(doc,base,'custom','安装本地算法',operation={'hash':digest,'params':params},panel=panel)
+        operation=dict(hash=digest,params=params,toneStage=tone_stage)
+        if panel_hints is not None:operation['panelHints']=panel_hints
+        return self.edit(doc,base,'custom','安装本地算法',operation=operation,panel=panel)
 def main():
     ap=argparse.ArgumentParser(description='PhotoCore CLI. Use @file.json for a JSON body.')
     ap.add_argument('action',choices=['docs','doctor','link','get','history','edit','view','raw','face','pose','export','panel','patch','install','index','catalog','open','prepare','design','tune','field','contexts','events','claim','finish','canvas','connect','disconnect','progress'])

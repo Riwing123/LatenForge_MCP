@@ -44,6 +44,13 @@ def render(doc,edge=1600,rect=None,source='current'):
     usemask=source=='overlay' or s['tone']['localEV'] or s['tone']['localSat']
     m=alpha(s['mask'],d,w,h,rect) if usemask else None
     args=np.array([s['tone'][k] for k in keys],'float32')
+    # Move only whole-image controls. Local adjustments keep the input mask's
+    # coordinates. Old recipes and unannotated algorithms retain their order.
+    post_tone=None
+    if s['custom'] and s['custom'].get('toneStage')=='after' and args[:9].any():
+        post_tone=args.copy()
+        post_tone[9:]=0
+        args[:9]=0
     bounds=(x,y,tw,th)
     packed,base,moving,gate,field=warp.compile_motion(s,d,w,h,bounds)
     if field is not None:
@@ -84,6 +91,10 @@ def render(doc,edge=1600,rect=None,source='current'):
         if lut is not None:native.cube16(ptr(img),th*tw,ptr(lut),len(lut),amount)
     if s['custom']:
         img=execute_custom(img,s['custom'],d['id'])
+        if post_tone is not None:
+            # No geometry or mask. The native pass reads only the current pixel.
+            native.render16(img.ctypes.data,tw,th,0,0,tw,th,post_tone.ctypes.data,
+                            None,0,0,0,None,None,0,0,0,0,None,img.ctypes.data)
         if post_lut is not None:
             native.cube16(img.ctypes.data,th*tw,post_lut.ctypes.data,len(post_lut),amount)
     if not on_gpu or not has_layers:
