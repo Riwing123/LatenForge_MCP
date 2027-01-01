@@ -27,19 +27,19 @@ General-purpose models like GPT have gotten good at editing photos, especially w
 
 Ask an image model to redraw the whole photo, though, and you risk **losing detail or distorting the original**. You might also offend a few old-school photographers. (Kidding. Mostly.) Ask a model to code every edit from scratch and you can **burn through your quota** only to end up with an edit that’s hard to control and even harder to fine-tune.
 
-That’s why we built Latent Forge.
+That’s why we built Latent Forge. Coding agents can save tokens by reusing open-source tools. For complex edits that code alone can’t yet handle, the agent can use ImageGen to change a specific part of the photo. Live previews in the web panel show you the changes as the agent works. You can fine-tune the result locally without sending another request.
 
 - For **automatic masking**, HQ-SAM selects the subject and ViTMatte picks up fine details like strands of hair.
-- We use **LibRaw to decode RAW files**. Building a RAW pipeline that produces pleasing colors while staying true to the scene takes years of experience. That’s a bit much for me to tackle solo.
+- We use **RawTherapee to decode RAW files** and give the agent an accurate color reference. Building a RAW pipeline that produces pleasing colors while staying true to the scene takes years of experience. That’s a bit much for me to tackle solo.
 - **Local repair** uses nearby pixels to heal blemishes, dust and fine scratches on an adjustable, reversible layer. Under the [studio protocol](AGENTS.md#工具调用边界), the agent prefers local cleanup and weighs quality, distortion risk and cost when choosing ImageGen for a new reference or a masked local composite.
 
-We chose these [open-source projects](#open-source-projects) for the way they handle everyday tasks like developing RAW files and masking fine hair.
+We chose these [open-source projects](#open-source-projects) for the way they handle everyday tasks like developing RAW files and masking fine hair. You can configure them yourself and add other tools.
 
 You’ll find the kind of portrait presets you’d expect in a commercial photo editor. A preset gives the coding agent a starting point. The agent then works out how to edit that particular portrait, so one or two sliders don’t limit what you can ask for.
 
 We took a cue from OpenAI’s Intelligent UI. A dedicated agent designs a **custom panel** for each edit and streams its controls into the workspace. You can then fine-tune the result yourself without asking the agent again.
 
-Models like GPT-6.3 can already plan and carry out a photo edit. Latent Forge provides the tools and leaves the workflow open. **The agent decides which tools to use and how to apply them.**
+Latent Forge provides tools you can combine. **The agent decides which tools to use and how to apply them based on the photo and your request.** The Latent Forge skill picks up requests from the panel and delivers the results without imposing a fixed workflow or visual style. **Models like GPT-6.3 can already plan and carry out a photo edit, so I leave those decisions to the agent. You can still describe your preferred workflow and aesthetic in a system prompt and refer to local images by number.**
 
 Latent Forge runs on the PhotoCore engine. You can work on the same project in the local web editor, Codex, Python, or the command line. **Your original stays separate**, and each photo can have its own controls and panels.
 
