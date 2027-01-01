@@ -267,7 +267,7 @@ function Surface({scene: incoming, width, height, scale, overlay, read, change, 
   </g>
   if (overlay) return canvas
   const shown = controls.length > 3 ? [selected] : controls
-  const warm = pad && scene.nodes[selected].bx === 'tone.temp' && scene.nodes[selected].by === 'tone.ev'
+  const warm = pad && scene.nodes[selected].bx === 'develop.temperature' && scene.nodes[selected].by === 'develop.exposure'
   return <figure className="pc-figure">
     <figcaption><strong>{title}</strong>
       <div>{shown.map(i => <button key={i} type="button" tabIndex={-1} data-current={i === selected}

@@ -5,7 +5,7 @@ import numpy as np
 from PIL import Image
 from photocore import Studio,ROOT
 s=Studio(7927)
-assert Path(s.request('doctor')['project']).resolve()==ROOT/'.runtime/Qa.pcore'
+assert Path(s.request('doctor')['project']).resolve()==ROOT/'.runtime/Qa-RT.pcore'
 p=ROOT/'.runtime/qa-test-pattern.png'
 pattern=np.zeros((256,384,3),'uint8')
 pattern[...,0]=np.arange(256)[:,None]

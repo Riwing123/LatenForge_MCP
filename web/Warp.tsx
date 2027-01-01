@@ -114,8 +114,8 @@ export function Compute(){
       <div className="line"><span>{tr("蒙版图块")}</span><span>CPU {gpu.masks.cppTiles} · GPU {gpu.masks.gpuTiles}</span></div>
       {gpu.maskFallback&&<p className="hint">{gpu.maskFallback}</p>}
     </>}
-   <div className="line"><span>darktable</span><span>{tr(d.develop.status==='idle'?'尚未显影':d.develop.status)}</span></div>
-   {d.develop.fallback&&<p className="hint">{d.develop.fallback}</p>}
+   <div className="line"><span>RawTherapee {d.develop.version}</span><span>{d.develop.preview.active?'RT · '+d.develop.preview.lastMs+' ms':d.develop.available?'CLI':'—'}</span></div>
+   {d.develop.preview.error&&<p className="hint">{d.develop.preview.error}</p>}
    <h3>{tr("推理 · 首选 ")}{d.inference.requested.toUpperCase()}</h3>
    {[['encoder','HQ-SAM 编码'],['decoder','HQ-SAM 解码'],['matte','ViTMatte']].map(([k,label])=>{
      const v=d.inference.sessions[k]

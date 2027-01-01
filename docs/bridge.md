@@ -34,9 +34,33 @@ Set `PHOTOCORE_AUTO_UI=0` for a background client to omit `codexPanel` and disab
 
 Some short-lived Windows MCP clients stop their entire process tree on exit. To keep the editor available between those sessions, start it once from the parent process with `Studio().docs()` or `.\Start-PhotoCore.cmd --no-browser`. The supplied stdio smoke test does this automatically.
 
+## Color management
+
+[RawTherapee](rawtherapee.md) supplies the shared development recipe. Inspect ranges, native choices, curves and values with `pc_develop(doc, full=True)`. A global edit can share a revision with local controls and parameters of an installed algorithm.
+
+```python
+from photocore import Studio
+s = Studio()
+doc = s.docs()[0]["id"]
+cfg = s.develop(doc, full=True)
+patch = {"develop": {"exposure": .65, "temperature": 5800, "highlightCompression": 16,
+                     "shadows": 14, "vibrance": 12}}
+crop = s.pixels(doc, [50, 60, 256, 256], patch=patch)
+saved = s.edit(doc, cfg["rev"], patch=patch)
+recipe = s.export(doc, "pp3", head=saved["head"])
+```
+
+MCP accepts `pc_edit(doc, base, {"op":"edit","patch":patch})`. A PP3 string in `patch.develop.pp3` replaces the profile. An explicit `profile` also replaces it. Numeric fields alone update the existing recipe. Use `pc_view` with `standard`, `neutral` or `unclipped` for fixed reference frames. The default `current` includes custom algorithms, masks, geometry and layers. Use `rect` for exact source-size detail and `pc_raw` for sensor histograms.
+
+Custom workers receive H×W×3 uint16 sRGB by default. Pass `color_space="linear-rec2020"` to `Studio.install` to work in Float32. The algorithm runs downstream of development. Its `tone_stage` selects whether masked `tone.localEV` and `tone.localSat` run before or after the algorithm. Use `patch.params` for that algorithm's numeric controls.
+
+See [color management](color-management.md) for proofing and exports. The `scene=true` option with linear Rec.2020 Float32 TIFF exports the RT master before local editing. PP3 carries only global development. Keep the project to retain history, algorithms and layers.
+
 ## Masks and lightweight inspection
 
-Build the updated C++ engine with `.\scripts\build.ps1` before starting the studio. The current renderer loads `photocore_v4.dll`. Mask processing is automatic. OpenCL can run the three feather passes and inversion on large tiles when the device is ready. CPU execution uses the same C++ engine for small regions, wide filters and recovery after a device error. `pc_compute` reports tile and cache counts in `compute.masks`.
+Build the updated C++ engine with `.\scripts\build.ps1` before starting the studio. The current renderer loads `build/rt/photocore_rt.dll`. Mask processing is automatic. OpenCL can run the three feather passes and inversion on large tiles when the device is ready. CPU execution uses the same C++ engine for small regions, wide filters and recovery after a device error. `pc_compute` reports tile and cache counts in `compute.masks`.
+
+The native library scans RGB16 or linear Rec.2020 samples, computes histogram, clipping and gamut reports and handles noncontiguous sensor rows.
 
 Use any of these shortcuts independently.
 
@@ -94,8 +118,8 @@ if event:
     if current["rev"] != event["rev"]:
         s.finish(event, "Photo changed. Please reselect the target.", status="failed")
     elif event["prompt"] == "Exposure +0.25 EV":
-        ev = min(5, current["state"]["tone"]["ev"] + .25)
-        s.apply_event(event, {"patch": {"tone": {"ev": ev}}}, "Exposure adjusted")
+        ev = min(5, current["state"]["develop"]["exposure"] + .25)
+        s.apply_event(event, {"patch": {"develop": {"exposure": ev}}}, "Exposure adjusted")
     else:
         s.finish(event, "Example handler only supports the exposure demonstration.", status="failed")
 ```
@@ -137,7 +161,7 @@ Opening a result explicitly acknowledges that ticket with `POST /api/bridge/seen
 
 单击输入框旁的面板图标会提交独立的设计请求。默认模式下，在「智能面板」或「调色」中留空要求，如果自定义方案已完整标注 1 到 8 个普通滑块，且不含需要单独设计的其他控件，工作台会按作用对象和依赖顺序直接编排。其余请求用 [panel_designer](../.codex/agents/panel_designer.toml) 中的指令运行一次临时 Codex 进程。它使用独立工作目录、只读沙箱，关闭 shell 和应用功能，只接收设计摘要。生成期间可以继续使用现有面板。用户提交新方案、切换调色顺序或接管时，过期结果会被丢弃。运行中的模型请求可能仍消耗额度。
 
-输入 `色温 + 曝光，对比度` 或 `tone.temp + tone.ev, tone.contrast` 可以在本地直接生成双轴控件和滑块。仅当所有名称都能唯一匹配，且字段不重复时使用这一方式。
+输入 `色温 + 曝光，对比度` 或 `develop.temperature + develop.exposure, develop.contrast` 可以在本地直接生成双轴控件和滑块。仅当所有名称都能唯一匹配，且字段不重复时使用这一方式。
 
 参考 OpenAI 的 [How we built Intelligent UI in ChatGPT](https://openai.com/index/how-we-built-intelligent-ui/)，生成器优先返回字段名和控件组合。服务端校验绑定并补上范围、名称、单位和分组，前端用已有组件处理交互。模型输出只接受声明式数据。耗时的试调异步执行，面板发布不等待检查结果。
 
@@ -176,10 +200,10 @@ from photocore import Studio
 s = Studio()
 d = s.get(s.docs()[0]["id"])
 scene = json.loads(Path("examples/panels/tone.json").read_text(encoding="utf8"))
-s.panel(d, [scene], '<Slider bind="tone.contrast" />\n<CompareView />')
+s.panel(d, [scene], '<Slider bind="develop.contrast" />\n<CompareView />')
 ```
 
 - [Light](../examples/panels/tone.json) binds two independent axes. [Balance](../examples/panels/balance.json) uses two handles. [Jaw](../examples/panels/jaw.json) needs a plan with matching left, right and curve controls.
-- Bindings include `tone.ev`, `mask.feather`, `points.0.dx`, `layers.0.opacity`, `warp.left`, `warp.left.pulls.0.dy` and `custom.lift` when present.
+- Bindings include `develop.exposure`, `mask.feather`, `points.0.dx`, `layers.0.opacity`, `warp.left`, `warp.left.pulls.0.dy` and `custom.lift` when present.
 - [Validation](../app/bridge.py) rejects unknown fields, invalid indices, unsupported shapes and out-of-range axes. The renderer never evaluates JavaScript or expressions from panel data.
 - Dragging previews the edit. Pointer release commits one change. Escape cancels. A panel refresh during a drag is deferred. A competing image edit invalidates the draft.

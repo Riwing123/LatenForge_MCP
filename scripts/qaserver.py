@@ -6,7 +6,7 @@ source=Studio()
 base=Path(source.request('doctor')['project'])
 rows=source.docs()
 assert len(rows)>=2
-qa=base.parents[1]/'.runtime/Qa.pcore'
+qa=base.parents[1]/'.runtime/Qa-RT.pcore'
 assert qa!=base
 os.environ.update(PHOTOCORE_PROJECT=str(qa),PHOTOCORE_PORT='7927')
 from app.media import CACHE,blob
@@ -36,7 +36,7 @@ def qa_delivery(key,thread,port):
                 return 'finished'
             time.sleep(.05)
     else:time.sleep(.35)
-    client.apply_event(item,{'patch':{'tone':{'ev':.12}}},f"QA · auto receipt V{item['rev']}")
+    client.apply_event(item,{'patch':{'develop':{'exposure':.12}}},f"QA · auto receipt V{item['rev']}")
     return 'finished'
 
 dispatch.deliver=qa_delivery
@@ -44,7 +44,12 @@ os.environ.pop('PHOTOCORE_CODEX_THREAD',None)
 for index in (1,0):
     d=source.get(rows[index]['id'])['meta']
     k=d['master']
-    if not blob(k).exists():os.link(base/'objects'/blob(k).name,blob(k))
+    for key in filter(None,[k,(d.get('rt') or {}).get('wide'),d['info'].get('wide')]):
+        if not blob(key).exists():os.link(base/'objects'/blob(key).name,blob(key))
+    if d.get('rt'):
+        recipe=d['rt']['recipe']+'.pp3'
+        (qa/'develop').mkdir(exist_ok=True)
+        shutil.copyfile(base/'develop'/recipe,qa/'develop'/recipe)
     for ext in ('hq1.npz','face.json'):
         p=base/'cache'/(k+'.'+ext)
         if p.is_file():shutil.copyfile(p,CACHE/p.name)

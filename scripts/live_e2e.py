@@ -5,7 +5,7 @@ from playwright.sync_api import sync_playwright,expect
 from photocore import ROOT,Studio
 
 s=Studio(7927,thread='30c11a9f-c298-4504-a10d-e7063654b739')
-assert Path(s.request('doctor')['project']).resolve()==ROOT/'.runtime/Qa.pcore'
+assert Path(s.request('doctor')['project']).resolve()==ROOT/'.runtime/Qa-RT.pcore'
 rows=s.docs()
 a,b=(row['id'] for row in rows[:2])
 urls={doc:s.get(doc,True)['codexPanel']['target']['url'] for doc in (a,b)}
@@ -43,18 +43,18 @@ with sync_playwright() as pw:
         p.reload()
         expect(status).to_contain_text('局部检查')
         expect(status).to_contain_text('1 / 3')
-        data=s.view(b,edge=800,patch={'tone':{'ev':.5}})
+        data=s.view(b,edge=800,patch={'develop':{'exposure':.5}})
         expect(status).to_contain_text('试调预览')
         expect(frame).to_be_visible()
         expect(frame).to_have_js_property('complete',True)
         src=frame.evaluate('image=>image.src')
         assert p.request.get(src).body()==data
         assert p.request.get(src.replace(b,a)).status==404
-        s.view(b,rect=[30,45,96,80],format='png',patch={'tone':{'ev':-.2}})
+        s.view(b,rect=[30,45,96,80],format='png',patch={'develop':{'exposure':-.2}})
         expect(frame).to_have_js_property('naturalWidth',96)
         assert s.get(b)['rev']==d['rev']
         p.screenshot(path=str(ROOT/'.runtime/live-qa.jpg'),type='jpeg',quality=84)
-        out=s.edit(b,d['rev'],title='调整明度',patch={'tone':{'ev':.15}})
+        out=s.edit(b,d['rev'],title='调整明度',patch={'develop':{'exposure':.15}})
         expect(p.locator('.stamp')).to_contain_text('V'+str(out['rev']))
         expect(frame).to_have_count(0)
         s.progress(b,'检查完成','done',3,3)
@@ -97,7 +97,7 @@ with sync_playwright() as pw:
         q.close()
         p.bring_to_front()
         p.wait_for_timeout(200)
-        try:s.view(a,patch={'tone':{'ev':200}})
+        try:s.view(a,patch={'develop':{'exposure':200}})
         except ValueError:pass
         else:raise AssertionError('Invalid edit was accepted')
         current(a)

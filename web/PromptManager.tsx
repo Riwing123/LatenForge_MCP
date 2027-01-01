@@ -8,7 +8,7 @@ import './prompts.css'
 
 type Settings={revision:number,instructions:string}
 type Tool={
- group:'repair'|'raw'|'mask'|'portrait'|'support', name:string, purpose:string, url:string,
+ group:'repair'|'raw'|'color'|'mask'|'portrait'|'support', name:string, purpose:string, url:string,
  when:string, input:string, output:string, avoid:string, fallback:string,
  status:'loaded'|'installed'|'missing', missing:string[], call:string
 }
@@ -19,7 +19,8 @@ const limit=12000
 const descriptions:Record<string,string>={
  'OpenCV · 局部修复':'Repair blemishes, dust and fine scratches from nearby pixels',
  'OpenCV · 引导滤波':'Align an existing mask with brightness edges',
- darktable:'Develop RAW files and apply XMP recipes to a 16-bit master',
+ RawTherapee:'Develop float masters and apply PP3 recipes',
+ 'Little CMS 2':'Convert ICC profiles, proof print colors and inspect gamut, clipping and color differences',
  LibRaw:'Inspect sensor black and white levels, histograms and clipping',
  'HQ-SAM':'Select a subject with positive points, negative points or a box',
  ViTMatte:'Refine fine hair and translucent edges of an existing mask',
@@ -65,7 +66,7 @@ function LocalTools({tools,policy,reload,loading}:{tools:Tool[],policy:string,re
  const [showCalls,setCalls]=useState(false)
  const direct=tools.filter(t=>t.call)
  const count=direct.filter(t=>t.status!=='missing').length
- const groups=[['repair',t('局部清理','Cleanup')],['raw',t('RAW 显影与检查','RAW development')],['mask',t('选区与抠图','Selection and matting')],['portrait',t('人像分析','Portrait analysis')]]
+ const groups=[['repair',t('局部清理','Cleanup')],['raw',t('RAW 显影与检查','RAW development')],['color',t('色彩管理','Color management')],['mask',t('选区与抠图','Selection and matting')],['portrait',t('人像分析','Portrait analysis')]]
  return <section className="pm-inventory" aria-labelledby="pm-tools-title">
   <div className="pm-heading">
    <h2 id="pm-tools-title">{t('本地开源工具','Local open-source tools')}</h2>

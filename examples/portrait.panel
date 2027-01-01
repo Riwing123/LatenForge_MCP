@@ -8,6 +8,6 @@
 <Slider bind="tone.localEV" label="选区曝光" min="-3" max="3" step="0.05" unit="EV" />
 <Slider bind="tone.localSat" label="选区饱和度" />
 ## 整体影调
-<Slider bind="tone.ev" label="曝光" min="-3" max="3" step="0.05" unit="EV" />
-<Slider bind="tone.highlights" label="高光" />
-<Slider bind="tone.shadows" label="阴影" />
+<Slider bind="develop.exposure" label="曝光" min="-3" max="3" step="0.05" unit="EV" />
+<Slider bind="develop.highlights" label="高光" />
+<Slider bind="develop.shadows" label="阴影" />

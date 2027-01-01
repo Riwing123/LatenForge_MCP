@@ -3,17 +3,19 @@ import {Download,Link2,Link2Off,RotateCcw,X,ZoomIn,ZoomOut,Expand,Folder,LoaderC
 import {api,Doc,hasMask,request} from './api'
 import {lang,tr} from './i18n'
 import './export.css'
+import {ColorSpace,limits,Proof as ProofTarget,Transform} from './ColorSpace'
 
 const t=(zh:string,en:string)=>lang==='zh'?zh:en
 const formats={jpg:'JPEG',png:'PNG',tif:'TIFF',psd:'PSD',webp:'WebP'} as const
 type Format=keyof typeof formats
 type Mode='png'|'cutout'|'alpha'
-type Settings={
- format:Format,mode:Mode,width:number,height:number,locked:boolean,depth:8|16,quality:number,ppi:number,
+type Settings=Transform&{
+ scene:boolean,dither:boolean,
+ format:Format,mode:Mode,width:number,height:number,locked:boolean,depth:8|16|32,quality:number,ppi:number,
  resample:string,embedProfile:boolean,progressive:boolean,subsample:boolean,lossless:boolean,
  pngCompression:number,zip:boolean,layers:boolean,includeOriginal:boolean
 }
-type Props={doc:Doc,close:()=>void,done:(result:any)=>void,setJob:(title:string)=>void}
+type Props={doc:Doc,proofTarget:ProofTarget,close:()=>void,done:(result:any)=>void,setJob:(title:string)=>void}
 type Proof={key:string,url:string,estimate:number}
 const sizes=(b:number)=>{
  const n=Math.min(3,Math.max(0,Math.floor(Math.log2(b||1)/10)))
@@ -22,7 +24,7 @@ const sizes=(b:number)=>{
 function defaults(doc:Doc):Settings{
  return {format:'jpg',mode:'png',width:doc.meta.w,height:doc.meta.h,locked:true,depth:16,quality:94,
   ppi:300,resample:'auto',embedProfile:true,progressive:false,subsample:false,lossless:false,pngCompression:6,
-  zip:false,layers:true,includeOriginal:false}
+  zip:false,layers:true,includeOriginal:false,scene:false,dither:false,space:'srgb',intent:'perceptual',bpc:true}
 }
 
 function NumberField({label,value,change,max,min=1,unit}:{label:string,value:number,change:(n:number)=>void,max:number,min?:number,unit?:string}){
@@ -79,7 +81,7 @@ function Preview({proof,loading,transparent,summary}:{proof?:Proof,loading:boole
  </div>
 }
 
-export function ExportDialog({doc,close,done,setJob}:Props){
+export function ExportDialog({doc,proofTarget,close,done,setJob}:Props){
  const modal=useRef<HTMLDialogElement>(null)
  const {meta,state}=doc
  const initialName=()=>Array.from(meta.name.replace(/\.[^.]+$/,'')).slice(0,54).join('')+'-v'+doc.rev
@@ -102,7 +104,9 @@ export function ExportDialog({doc,close,done,setJob}:Props){
    bitmap&&!(f==='webp'&&s.lossless)&&(!Number.isInteger(s.quality)||s.quality<1||s.quality>100)?t('品质范围为 1–100','Use quality 1–100'):
    f==='png'&&(!Number.isInteger(s.pngCompression)||s.pngCompression<0||s.pngCompression>9)?t('压缩级别为 0–9','Compression must be 0–9'):''
  const options={width:s.width,height:s.height,ppi:f==='webp'?undefined:s.ppi,resample:s.resample,depth:bit,
-   embedProfile:format!=='alpha'&&s.embedProfile,
+   ...(bit===8&&format!=='alpha'&&s.model!=='CMYK'?{dither:s.dither}:{}),
+   embedProfile:format!=='alpha'&&(s.embedProfile||s.space!=='srgb'),
+   ...(format!=='alpha'?{space:s.space,intent:s.intent,bpc:s.bpc&&s.intent!=='absolute',scene:s.scene}:{}),
    ...(f==='psd'?{layers:s.layers,includeOriginal:s.layers&&s.includeOriginal}:{}),
    ...(bitmap&&!(f==='webp'&&s.lossless)?{quality:s.quality}:{}),...(f==='jpg'?{progressive:s.progressive,subsample:s.subsample}:{}),
    ...(f==='webp'?{lossless:s.lossless}:{}),...(f==='png'?{pngCompression:s.pngCompression}:{}),...(f==='tif'?{zip:s.zip}:{})}
@@ -128,7 +132,16 @@ export function ExportDialog({doc,close,done,setJob}:Props){
  },[key,meta.id,retry])
  useEffect(()=>()=>{if(proof)URL.revokeObjectURL(proof.url)},[proof])
  function update(change:Partial<Settings>){
-   set(s=>({...s,...change}));setPreset('custom');error('')
+   set(s=>{
+     const next={...s,...change}
+     if(next.format!=='tif'&&next.depth===32)next.depth=16
+     if(next.model==='CMYK'&&(next.format!=='tif'||next.depth===32)){next.model='RGB';next.space='srgb'}
+     if(next.depth!==32)next.scene=false
+     else next.space='linear-rec2020'
+     if(next.space==='linear-rec2020'&&(next.depth===8||next.format==='jpg'||next.format==='webp'))next.space='srgb'
+     if(next.space!=='srgb')next.embedProfile=true
+     return next
+   });setPreset('custom');error('')
  }
  function choose(value:string){
    const base=defaults(doc)
@@ -136,6 +149,8 @@ export function ExportDialog({doc,close,done,setJob}:Props){
    const presets:Record<string,Partial<Settings>>={
      high:{},share:{quality:86,progressive:true,ppi:72,width:Math.max(1,Math.round(meta.w*ratio)),height:Math.max(1,Math.round(meta.h*ratio))},
      print:{format:'tif',depth:16,zip:true},layers:{format:'psd',depth:16},
+     wide:{format:'tif',space:'prophoto-rgb',depth:16,zip:true},
+     linear:{format:'tif',space:'linear-rec2020',depth:32,scene:true},
      cutout:{format:'png',mode:'cutout'},alpha:{format:'png',mode:'alpha'}
    }
    set({...base,...presets[value]});setPreset(value);error('')
@@ -187,6 +202,8 @@ export function ExportDialog({doc,close,done,setJob}:Props){
          <option value="high">{t('高品质 JPEG · 原尺寸','High-quality JPEG · full size')}</option>
          <option value="share">{t('网络分享 · 长边 ≤ 2048 px','Share · up to 2048 px')}</option>
          <option value="print">{t('打印 TIFF · 16 位','Print TIFF · 16 bit')}</option>
+         <option value="wide">{t('后期 TIFF · ProPhoto RGB 16 位','Editing TIFF · ProPhoto RGB 16 bit')}</option>
+         {doc.color?.scene&&<option value="linear">{t('RT 显影底图 TIFF · 32 位','RT master TIFF · 32 bit')}</option>}
          <option value="layers">{t('Photoshop · 分层 PSD','Photoshop · layered PSD')}</option>
          <option value="cutout" disabled={!mask}>{t('透明抠图 · PNG','Transparent PNG')}</option>
          <option value="alpha" disabled={!mask}>{t('蒙版 · 灰度 PNG','Mask · grayscale PNG')}</option>
@@ -206,9 +223,15 @@ export function ExportDialog({doc,close,done,setJob}:Props){
          <option disabled={!mask} value="cutout">{t('透明抠图 · 当前选区','Cutout · selection')}</option>
          <option disabled={!mask} value="alpha">{t('蒙版 · 灰度','Mask · grayscale')}</option>
        </select>)}
-       {!bitmap&&row(t('位深','Bit depth'),<select aria-label={t('位深','Bit depth')} value={s.depth} onChange={e=>update({depth:Number(e.target.value) as 8|16})}>
+       {!bitmap&&row(t('位深','Bit depth'),<select aria-label={t('位深','Bit depth')} value={s.depth} onChange={e=>update({depth:Number(e.target.value) as 8|16|32})}>
           <option value="8">{t('8 位 / 通道','8 bits / channel')}</option><option value="16">{t('16 位 / 通道','16 bits / channel')}</option>
+          {f==='tif'&&<option value="32">{t('32 位浮点 / 通道','32-bit float / channel')}</option>}
        </select>)}
+       {bit===32&&<>
+          {doc.color?.scene&&<Toggle label={t('仅输出 RT 显影底图','Export RT master only')} on={s.scene} change={scene=>update({scene})}/>}
+          <p>{s.scene?t('输出当前 RT 配方的线性结果，跳过后续算法、局部调整、修形与图层。','Exports the current RT result before custom algorithms, local edits, reshaping and layers.'):
+           t('导出当前成片的线性 Rec.2020 数值，包含已应用的影调。','Exports the current edit in linear Rec.2020 with tone adjustments applied.')}</p>
+        </>}
        {f==='webp'&&<Toggle label={t('无损压缩','Lossless')} on={s.lossless} change={lossless=>update({lossless})}/>}
        {bitmap&&!(f==='webp'&&s.lossless)&&<ScaleControl label={t('品质','Quality')} value={s.quality} change={quality=>update({quality})}/>}
        {f==='jpg'&&<div className="exChecks">
@@ -243,8 +266,21 @@ export function ExportDialog({doc,close,done,setJob}:Props){
         {dimensions&&s.ppi>0&&<small>{(s.width*2.54/s.ppi).toFixed(1)} × {(s.height*2.54/s.ppi).toFixed(1)} cm</small>}</div></div>}
       </div>
       {format!=='alpha'&&<div className="exGroup">
-       <h3>{t('颜色空间','Color space')}</h3>
-       <Toggle label={t('嵌入 sRGB 颜色配置文件','Embed sRGB color profile')} on={s.embedProfile} change={embedProfile=>update({embedProfile})}/>
+       <div className="exSection">
+        <h3>{t('颜色空间','Color space')}</h3>
+        {bit!==32&&!(proofTarget.space==='linear-rec2020'&&bit===8)&&
+          (s.space!==proofTarget.space||s.intent!==proofTarget.intent||s.bpc!==proofTarget.bpc||bit===8&&proofTarget.model!=='CMYK'&&s.dither!==!!proofTarget.dither)&&
+          <button type="button" onClick={()=>update({space:proofTarget.space,intent:proofTarget.intent,bpc:proofTarget.bpc,model:proofTarget.model,dither:!!proofTarget.dither,
+            ...(proofTarget.model==='CMYK'?{format:'tif',depth:16,mode:'png',includeOriginal:false} as const:{})})}>
+            {t('沿用校样设置','Match proof')}{proofTarget.model==='CMYK'?' · TIFF':''}</button>}
+       </div>
+       <ColorSpace allowPrint={f==='tif'&&bit!==32} value={s} change={update} depth={bit}/>
+       {bit===8&&s.model!=='CMYK'&&<Toggle label={t('抖动减轻色带','Dither gradients')} on={s.dither} change={dither=>update({dither})}/>}
+       {s.model==='CMYK'&&<p>{t('四色分色 TIFF。可在色彩校样中检查各色版和峰值总墨量。','Separated CMYK TIFF. Check ink channels and peak coverage in Soft proof.')}</p>}
+       {s.space==='srgb'?<Toggle label={t('嵌入 sRGB 颜色配置文件','Embed sRGB color profile')} on={s.embedProfile} change={embedProfile=>update({embedProfile})}/>:
+        <p>{t('将转换像素并嵌入目标 ICC 配置文件。','Pixels are converted and the destination ICC profile is embedded.')}</p>}
+       {!s.scene&&s.space!=='srgb'&&limits(doc.color)&&<p className="cmWarning">{limits(doc.color)}</p>}
+       {s.space!=='srgb'&&f==='psd'&&s.layers&&state.layers.length>0&&<p>{t('分层文件在其他空间重新混合，边缘和混合模式可能与合成预览略有差别。','Recompositing layers in another color space can change edges and blend modes.')}</p>}
        <p>{t('导出副本不包含相机 EXIF 和定位信息。','Camera EXIF and location are omitted.')}</p>
       </div>}
      </fieldset>

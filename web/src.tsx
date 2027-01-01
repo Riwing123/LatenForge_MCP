@@ -10,13 +10,16 @@ import {LiveStatus,useActivity} from './Activity'
 import {EditMark,EditStatus,useEditQueue} from './EditQueue'
 import {lang,tr,setLanguage} from './i18n'
 import {Aperture,SlidersHorizontal,Brush,ScanFace,Layers3,History,Camera,Undo2,Redo2,Download,ImagePlus,Pause,Play,ChevronLeft,ChevronRight,Sparkles,RefreshCcw,Lock,Unlock,Plus,Minus,Hand,X as XIcon,Eye,EyeOff,Trash2,Check,ChevronDown,ChevronUp,ArrowUp,ArrowDown,Sun,Focus,PenLine,Blend,RotateCcw,Clapperboard,Scan,MousePointer2,Image as Picture,SwitchCamera,Clock3,ArrowRight,Expand,Move,Settings2,Palette,Grid2X2,BrainCircuit} from 'lucide-react'
-import {Act,api,Doc,Meta,Point,Tool,tools,toneLabels,neutral,presets,hasMask,panelKey} from './api'
+import {Act,api,Doc,Meta,Point,Tool,tools,toneLabels,hasMask,panelKey} from './api'
 import {Library} from './Library'
 import {LutLibrary} from './LutLibrary'
 import {PanelCheck} from './PanelCheck'
 import {PromptManager} from './PromptManager'
 import {MessageSquareText} from 'lucide-react'
 import {ExportDialog} from './ExportDialog'
+import {ColorPanel,SensorHighlights} from './ColorPanel'
+import {Professional,Recipes} from './Develop'
+import {CanvasSpace,Proof,standard,text as ct} from './ColorSpace'
 import {Canvas,Prompts} from './Canvas'
 import {Sl} from './Slider'
 import {WarpEditor,Compute,Region,Warp} from './Warp'
@@ -37,20 +40,6 @@ function Histogram({values:v,meta}:{values:number[],meta:Meta}){
    <div className="exif"><span>{info.iso?'ISO '+info.iso:'ISO —'}</span><span>{info.aperture?'ƒ/'+info.aperture:'ƒ/—'}</span>
     <span>{info.shutter?(info.shutter<1?'1/'+Math.round(1/info.shutter):info.shutter)+' s':'— s'}</span><span>{info.focal||'—'} mm</span></div></div>
 }
-function Presets({doc,apply}:{doc:Doc,apply:(p:object,n:string)=>void}){
- const [urls,set]=useState<string[]>([])
- useEffect(()=>{let ok=true;const all:string[]=[]
-   async function load(){
-     for(const [label,t] of presets){
-       const blob=await api('view/'+doc.meta.id,{head:doc.head,edge:240,patch:{tone:{...neutral,...t}}},true)
-       if(!ok)return
-       all.push(URL.createObjectURL(blob));set([...all])
-     }
-   }load().catch(()=>{});return()=>{ok=false;all.forEach(x=>URL.revokeObjectURL(x))}
- },[doc.head,doc.meta.id])
- return <><h3>{tr("影调预设")}</h3><div className="looks">{presets.map(([name,t],i)=><button key={name} onClick={()=>apply({tone:{...neutral,...t}},name)}>
-  <div>{urls[i]&&<img src={urls[i]} alt=""/>}</div>{tr(name)}</button>)}</div></>
-}
 function App(){
  const [,redraw]=useState(0)
  const [portrait,setPortrait]=useState<Choice[]>([])
@@ -62,7 +51,12 @@ function App(){
    setPromptOpen(false)
    requestAnimationFrame(()=>promptButton.current?.focus({preventScroll:true}))
  }
- const draggingSlider=useRef<{input:HTMLInputElement,cancelled:boolean}|null>(null)
+ const [reference,setReference]=useState('')
+ const [proof,setProof]=useState<Proof>(standard)
+ const sampleId=useRef(0)
+ const [canvas,canvasTo]=useState<CanvasSpace>(()=>localStorage.getItem('forge.canvas')==='display-p3'?'display-p3':'srgb')
+ const setCanvas=(space:CanvasSpace)=>{localStorage.setItem('forge.canvas',space);canvasTo(space)}
+ const draggingSlider=useRef<{input:Element,cancelled:boolean}|null>(null)
  const deferred=useRef<Doc|null>(null),[pins,togglePins]=useState(true)
  const [library,showLibrary]=useState(false)
  const [allDocs,setDocs]=useState<Meta[]>([]),[doc,D]=useState<Doc|null>(null),[err,E]=useState(''),[online,N]=useState(false)
@@ -77,7 +71,6 @@ function App(){
  const [history,L]=useState<any[]>([]),[exp,X]=useState(false),[job,W]=useState(''),[color,K]=useState('#d4e1eb')
  const [preview,V]=useState<any>({}),pr=useRef<any>({}),timer=useRef<any>(0),[note,T]=useState(''),[download,Z]=useState<any>(null)
  const [category,categoryTo]=useState<Category>('face')
- const [dtEV,DE]=useState(0)
  const [subject,setSubject]=useState({body:false,index:0,count:1})
  function resetPortrait(){
    setPortrait([]);categoryTo('face');setSubject({body:false,index:0,count:1})
@@ -97,7 +90,7 @@ function App(){
    if(host&&el&&(el.offsetLeft<host.scrollLeft||el.offsetLeft+el.offsetWidth>host.scrollLeft+host.offsetWidth))
      host.scrollLeft=el.offsetLeft-host.offsetWidth/2+el.offsetWidth/2
  },[doc?.meta.id,docs.length])
- const trial=live.follow&&!blocked&&!compare&&!diff&&!warpDiff&&!overlay&&mode==='pan'?live.activity?.operation?.preview:undefined
+ const trial=!reference&&proof.source==='current'&&live.follow&&!blocked&&!compare&&!diff&&!warpDiff&&!overlay&&mode==='pan'?live.activity?.operation?.preview:undefined
  const frame=trial&&trial.head===doc?.head&&trial.rev===doc.rev?trial:undefined
  const clear=()=>{pr.current={};V({});clearTimeout(timer.current)}
  const setDoc=(d:Doc)=>{
@@ -107,7 +100,7 @@ function App(){
     deferred.current=d;return
   }
   if(old?.meta.id!==d.meta.id){
-   deferred.current=null;resetPortrait();togglePins(true);showVectors(false);showWarpDiff(false);focusRegion(null);C(false);Y(false);G([]);I(0);O(false);J(0);B(0);H([]);Z(null);DE(0);T('')
+   deferred.current=null;setReference('');setProof(standard);resetPortrait();togglePins(true);showVectors(false);showWarpDiff(false);focusRegion(null);C(false);Y(false);G([]);I(0);O(false);J(0);B(0);H([]);Z(null);T('')
    localStorage.setItem('photocore.doc',d.meta.id)
    const url=new URL(location.href)
    if(url.searchParams.get('doc')!==d.meta.id){
@@ -221,10 +214,12 @@ function App(){
    finally{writing.current=false;W('')}
  }
  function go(tool:Tool){
+   sampleId.current++
    if(tool==='系统提示词'){setPromptOpen(true);return}
-   flush();showVectors(false);showWarpDiff(false);Q(tool)
+   setReference('');flush();showVectors(false);showWarpDiff(false);Q(tool)
+   if(tool!=='调色')setProof(q=>q.source==='current'&&!q.spot&&!q.picking?q:{...q,source:'current',picking:false,pickFor:undefined,band:undefined,spot:undefined})
    M(tool==='蒙版'?'hq':tool==='修形'?'warp':'pan');O(tool==='蒙版');C(false);Y(false)
-   if(tool==='智能面板'||tool==='调色')inspector.current?.scrollTo(0,0)
+   if(tool==='智能面板'||tool==='调色'||tool==='暗房')inspector.current?.scrollTo(0,0)
  }
  function selectTab(next:typeof tabs[number]){
    if(next===tab)return
@@ -268,7 +263,9 @@ function App(){
     const key=(e:KeyboardEvent)=>{
       if(library||exp||promptOpen)return
       if(e.key==='Escape'){
-        X(false);E('');Z(null);C(false)
+        sampleId.current++
+        setReference('');X(false);E('');Z(null);C(false)
+        if(proof.source!=='current'||proof.picking||proof.spot)setProof({...proof,source:'current',spot:undefined,picking:false,pickFor:undefined})
         if(draggingSlider.current)draggingSlider.current.cancelled=true
         if(draggingSlider.current||(e.target instanceof HTMLInputElement&&e.target.type==='range'))cancelScene()
       }
@@ -302,7 +299,7 @@ function App(){
   {library&&<Library docs={allDocs} catalogVersion={catalogVersion} refresh={list}
    choose={d=>{showLibrary(false);setDoc(d);queue.seen(d.meta.id,d.rev).catch(e=>E(e.message));list().catch(e=>E(e.message))}}
    close={()=>showLibrary(false)} upload={()=>file.current?.click()}/>}
-  {exp&&doc&&<ExportDialog key={doc.meta.id} doc={doc} setJob={W} close={()=>X(false)}
+  {exp&&doc&&<ExportDialog key={doc.meta.id} doc={doc} proofTarget={proof} setJob={W} close={()=>X(false)}
     done={result=>{X(false);Z(result)}}/>}
   {(err||note||download)&&<div className="toast" role="status">{tr(err||note)||(download&&<a href={'/api/files/'+encodeURIComponent(download.name)} download title={download.path}>{tr("已保存 ")}{download.name}{tr(" · 下载副本")}</a>)}<button title={tr("关闭提示")} onClick={()=>{E('');T('');Z(null)}}><XIcon/></button></div>}</>
  if(!doc)return <>{notices}{!promptOpen&&<>{head}<EditStatus docs={allDocs} items={queue.items} current="" choose={choosePhoto} disabled={!!job}/>
@@ -310,6 +307,13 @@ function App(){
     <button ref={promptButton} onClick={()=>go('系统提示词')}><MessageSquareText/>{tr('系统提示词')}</button>
    </div><LiveStatus activity={live.activity}/></>}</>
  const {meta,state:s}=doc,tone={...s.tone,...preview.tone},mask={...s.mask,...preview.mask},pts:Point[]=preview.points||s.points,point=pts[selected],layers=preview.layers||s.layers
+ const develop={...s.develop,...preview.develop}
+ const saveRT=(v:Record<string,any>,label:string)=>edit({develop:v},label)
+ const draftRT=(v:Record<string,any>,label:string)=>draft('develop',{...pr.current.develop,...v},label)
+ const resetRT=()=>saveRT({profile:meta.raw?'standard':'neutral'},ct('重置显影','Reset processing'))
+ function samplePhoto(spot:[number,number]){
+   setProof(q=>({...q,spot,picking:false,pickFor:undefined}))
+ }
  const plan:Warp|undefined=preview.warp||s.warp
  const countPins=s.points.length+(plan?.controls.reduce((count,c)=>count+c.pulls.length,0)||0)
  const countLayers=s.layers.length+1
@@ -332,9 +336,9 @@ function App(){
      const title=label||p.name
      return <Sl label={title} value={p[a]} min={Math.min(p[a],Math.max(lo,min))} max={Math.max(p[a]+.01,Math.min(hi,max))} unit={unit||'px'} step={step} change={v=>draft('points',pts.map((q,i)=>i===index?{...q,[a]:v}:q),title)} finish={()=>flush(title)}/>
    }
-   const src=which==='tone'?tone:which==='mask'?mask:{...s.custom?.params,...preview.params}
+   const src=which==='tone'?tone:which==='mask'?mask:which==='develop'?develop:{...s.custom?.params,...preview.params}
    const l=label||toneLabels[prop]||(k==='mask.feather'?'羽化':prop)
-   return <Sl label={l} value={src[prop]} {...{min,max,step,unit}} change={v=>draft(which==='custom'?'params':which,{...src,[prop]:v},l)} finish={()=>flush(l)}/>
+   return <Sl label={l} value={src[prop]} {...{min,max,step,unit}} change={v=>which==='develop'?draftRT({[prop]:v},l):draft(which==='custom'?'params':which,{...src,[prop]:v},l)} finish={()=>flush(l)}/>
  }
  const look=preview.look??s.look
  const filmPanel=enableLooks&&<><h3>{tr("胶片模拟")}</h3>
@@ -395,7 +399,7 @@ function App(){
     case 'CropView':node=<button className="block" onClick={()=>B(zoom+1)}><Scan/>{tr(b.label||'原尺寸观察')}</button>;break
     case 'MaskEditor':node=<button className="block" onClick={()=>go('蒙版')}><Brush/>{tr(b.label||'编辑蒙版')}</button>;break
     case 'PointEditor':node=<button className="block" onClick={()=>{go('修形');J(focus+1)}}><Move/>{tr(b.label||'编辑控制点')}</button>;break
-    case 'Reset':node=<button className="block" onClick={()=>edit({tone:neutral},'还原影调')}>{tr("还原影调")}</button>;break
+    case 'Reset':node=<button className="block" onClick={resetRT}>{tr("还原影调")}</button>;break
     case 'Histogram':node=<Histogram meta={meta} values={hist}/>;break
    }
    return <React.Fragment key={b.type+'-'+(b.bind||b.label||'')+'-'+i}>{node}</React.Fragment>
@@ -403,17 +407,24 @@ function App(){
  const panel=<>
  {(tool==='智能面板'||tool==='调色')&&<>
    <div className="tabs">{tabs.map(t=><button className={tab===t?'selected':''} key={t} onClick={()=>selectTab(t)}>{tr(t)}</button>)}</div>
-   {enableLooks&&tab==='预设'?<>{filmPanel}<Presets doc={doc} apply={edit}/></>:<>
+   {enableLooks&&tab==='预设'?<>{filmPanel}</>:<>
     {s.custom&&<PanelCheck key={meta.id+doc.visual} doc={doc} report={E}
       receive={r=>receiveReview(meta.id,doc.visual,doc.schema,r)}
-      change={toneStage=>edit({toneStage},'整体调色顺序')}/>}
-    {tab==='专业'&&<>{lutPanel}<Histogram values={hist} meta={meta}/></>}
-    <div className="sectionTitle"><strong>{tab==='智能'?<><Sparkles/>{tr("智能面板")}</>:<><Settings2/>{tr("基础调色")}</>}</strong>
-    <button title={tr("重置影调")} onClick={()=>edit({tone:neutral},'重置影调')}><RotateCcw/></button></div>
+      change={toneStage=>edit({toneStage},'局部调色顺序')}/>}
+    {tab==='专业'&&<>
+     <ColorPanel key={meta.id} {...{doc,act,proof,canvas,setCanvas}} setProof={q=>{
+       if(q.picking||((q.source==='current')!==(proof.source==='current')))C(false)
+       setProof(q)
+     }} save={edit} drafting={Object.keys(preview).length>0} openRaw={()=>go('暗房')}/>
+     {proof.source==='current'&&<Histogram values={hist} meta={meta}/>}
+     {lutPanel}
+    </>}
+    <div className="sectionTitle"><strong>{tab==='智能'?<><Sparkles/>{tr("智能面板")}</>:<><Settings2/>{ct('专业调色','Professional')}</>}</strong>
+    <button title={tr("重置影调")} onClick={resetRT}><RotateCcw/></button></div>
     {tab==='智能'?<>
      {scenes.filter(v=>!v.overlay).map(v=>interactive(v))}
      {scenes.some(v=>v.overlay)&&<button className="block" onClick={()=>togglePins(!pins)}>{pins?<Eye/>:<EyeOff/>}{tr('画布锚点')}</button>}
-     {controls}</>:<>{Object.keys(neutral).map(k=><React.Fragment key={k}>{['ev','localEV'].includes(k)?param('tone.'+k,undefined,-3,3,.05,'EV'):param('tone.'+k,undefined,['fade','vignette'].includes(k)?0:-100)}</React.Fragment>)}</>}
+     {controls}</>:<Professional key={meta.id} doc={doc} values={develop} save={saveRT} draft={draftRT} flush={flush} cancel={cancelScene}/>}
     </>}
  </>}
  {tool==='蒙版'&&<>
@@ -467,13 +478,16 @@ function App(){
    <button className="block" onClick={()=>Y(!diff)}>{tr(diff?'关闭差异图':'查看局部变化 ×4')}</button>
  </>}
  {tool==='暗房'&&<>
-   <h2>{tr("darktable 显影")}</h2>
-   <h3>{tr("重新显影")}</h3>
-   <Sl label={tr("曝光模块")} min={-3} max={3} step={.05} value={dtEV} change={DE} unit="EV"/>
-   <button className="block" onClick={()=>act('develop','darktable 全尺寸显影',{stack:[{operation:'exposure',params:{exposure:dtEV}}]})}>{tr("使用当前曝光重新显影")}</button>
-   {(meta.raw||s.dt.length>0)&&<button className="block" onClick={()=>output('xmp')}><Download/>{tr("导出显影配方 XMP")}</button>}
-   <h3>{tr("当前配方")}</h3><div className="line"><span>{tr("显影模块")}</span><span>{s.dt.length?s.dt.map((x:any)=>x.operation).join(' / '):'默认'}</span></div>
-   {s.dt.map((op,i)=><div key={i}>{Object.entries(op.params||{}).map(([k,v])=><div className="line" key={k}>{k}<span>{String(v)}</span></div>)}</div>)}
+   <h2>{ct('显影与配方','Development')}</h2>
+   {meta.raw&&<label className="rtChoice"><span>{ct('查看参考','View reference')}</span>
+     <select aria-label={ct('查看参考','View reference')} value={reference} onChange={e=>{setReference(e.target.value);C(false)}}>
+       <option value="">{ct('当前成片','Current edit')}</option>
+       <option value="standard">{ct('标准显影','Standard')}</option>
+       <option value="neutral">{ct('中性显影','Neutral')}</option>
+       <option value="unclipped">Unclipped</option>
+     </select></label>}
+   <Recipes key={meta.id} doc={doc} save={(v,l)=>{setReference('');saveRT(v,l)}} output={()=>output('pp3')} report={E}/>
+   {meta.raw&&<SensorHighlights key={meta.id} id={meta.id}/>}
    <h3>{tr("照片信息")}</h3>
    {Object.entries({'图像尺寸':meta.w+' × '+meta.h,'相机':meta.info.camera,'LibRaw':meta.info.libraw,'传感器宽度':meta.info.sizes?.raw_width,'传感器高度':meta.info.sizes?.raw_height,'黑电平':meta.info.black?.join(' / '),'白电平':meta.info.white}).filter(([k,v])=>!!v).map(([k,v])=><div className="line" key={k}><span>{tr(k)}</span><span>{v}</span></div>)}
  </>}
@@ -495,7 +509,7 @@ function App(){
      </button>
    })}</nav>
    <section className="viewer" ref={viewer}>
-    <Canvas frame={frame} renderScenes={scale=>tool==='智能面板'&&pins&&scenes.filter(v=>v.overlay).map(v=>interactive(v,scale))} vectors={vectors} warpDiff={!!plan&&warpDiff} region={region} key={meta.id} doc={doc} act={act} tool={tool} mode={mode} overlay={overlay} size={size} showDiff={diff} selected={selected} select={I} prompts={prompts} setPrompts={G} focus={focus} compare={compare} setCompare={C} buttons={zoom} report={E} hist={H} busy={!!job} patch={preview}/>
+    <Canvas reference={tool==='暗房'?reference:''} proof={proof} onSample={samplePhoto} canvas={canvas} frame={frame} renderScenes={scale=>tool==='智能面板'&&pins&&scenes.filter(v=>v.overlay).map(v=>interactive(v,scale))} vectors={vectors} warpDiff={!!plan&&warpDiff} region={region} key={meta.id} doc={doc} act={act} tool={tool} mode={mode} overlay={overlay} size={size} showDiff={diff} selected={selected} select={I} prompts={prompts} setPrompts={G} focus={focus} compare={compare} setCompare={C} buttons={zoom} report={E} hist={H} busy={!!job} patch={preview}/>
     <LiveStatus activity={live.activity} trial={!!frame}/>
    </section>
    <aside ref={inspector}><Bridge viewer={viewer} follow={live.follow} toggleFollow={live.toggle} doc={doc} key={meta.id+panelKey}
@@ -505,7 +519,9 @@ function App(){
      region={region} report={E} show={()=>{setPromptOpen(false);go('智能面板')}}/>
     <fieldset key={tool} disabled={!!job}
       onPointerDownCapture={({target})=>{
-        draggingSlider.current=target instanceof HTMLInputElement&&target.type==='range'?{input:target,cancelled:false}:null
+        const wheel=(target as Element).closest('.cmWheel,.cmCurve')
+        const input=target instanceof HTMLInputElement&&target.type==='range'?target:wheel
+        draggingSlider.current=input?{input,cancelled:false}:null
       }}
       onPointerUpCapture={()=>{draggingSlider.current=null}}
       onPointerCancel={()=>{if(draggingSlider.current)cancelScene();draggingSlider.current=null}}

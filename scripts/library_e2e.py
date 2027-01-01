@@ -1,11 +1,8 @@
 """Run with system Playwright after building web. Uses only a new temporary project."""
 import hashlib
 import os
-import socket
 import subprocess
-import tempfile
 import time
-from contextlib import contextmanager
 from pathlib import Path
 
 from PIL import Image,ImageDraw
@@ -13,37 +10,7 @@ from playwright.sync_api import sync_playwright,expect
 from photocore import Studio,ROOT
 
 
-@contextmanager
-def temporary_studio():
-    with tempfile.TemporaryDirectory(dir=ROOT/'.runtime') as folder:
-        root=Path(folder)
-        project=root/'Library.pcore'
-        with socket.socket() as sock:
-            sock.bind(('127.0.0.1',0))
-            port=sock.getsockname()[1]
-        assert port!=7926
-        key=ROOT/'.runtime'/f'agent-{port}.key'
-        assert not key.exists()
-        env=dict(os.environ,PHOTOCORE_PROJECT=str(project),PHOTOCORE_PORT=str(port),PHOTOCORE_AUTO_UI='0')
-        server=subprocess.Popen([ROOT/'.venv/Scripts/python.exe','-m','app.server'],cwd=ROOT,env=env,
-            creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-        try:
-            client=Studio(port,thread='')
-            for _ in range(100):
-                if server.poll() is not None:raise RuntimeError('Test server exited')
-                try:
-                    status=client.request('doctor')
-                except (FileNotFoundError,ConnectionRefusedError):
-                    time.sleep(.1)
-                    continue
-                assert Path(status['project'])==project
-                break
-            else:raise TimeoutError('Test server not ready')
-            yield root,client
-        finally:
-            server.terminate()
-            server.wait(timeout=10)
-            key.unlink(missing_ok=True)
+from scripts.qa_studio import temporary_studio
 
 
 def run():
@@ -61,7 +28,7 @@ def run():
         assert client.index(folder)['count']==39
         for item in client.catalog()['items'][:3]:client.open_source(item['id'])
         doc=client.docs()[0]['id']
-        client.edit(doc,0,patch={'tone':{'ev':.2}})
+        client.edit(doc,0,patch={'develop':{'exposure':.2}})
         browser=pw.chromium.launch(channel='chrome',headless=True)
         p=browser.new_page(locale='zh-CN',viewport={'width':1240,'height':860})
         p.set_default_timeout(8000)
@@ -122,7 +89,7 @@ def run():
             btn('全选本页').click()
             btn('恢复所选 (3)').click()
             expect(strip).to_have_count(3)
-            assert client.get(doc)['state']['tone']['ev']==.2
+            assert client.get(doc)['state']['develop']['exposure']==.2
             btn('磁盘占用').click()
             expect(btn('清理缓存')).to_be_enabled()
             shot('storage')

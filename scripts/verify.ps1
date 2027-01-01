@@ -9,6 +9,10 @@ $py=(Get-Item .venv\Scripts\python.exe).FullName
 if ($LASTEXITCODE) {throw 'Engine tests failed'}
 & $py -m scripts.mcp_smoke
 if ($LASTEXITCODE) {throw 'MCP test failed'}
+py.exe -3.12 -u -m scripts.rt_e2e
+if ($LASTEXITCODE) {throw 'RT development UI failed'}
+py.exe -3.12 -u -m scripts.color_e2e
+if ($LASTEXITCODE) {throw 'Color management UI failed'}
 py.exe -3.12 -u -m scripts.prompts_e2e
 if ($LASTEXITCODE) {throw 'Prompt manager failed'}
 py.exe -3.12 -u -m scripts.e2e

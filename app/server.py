@@ -5,7 +5,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel,ConfigDict,Field,StringConstraints
-from typing import Annotated
+from typing import Annotated,Literal
 from xml.etree.ElementTree import ParseError
 from contextlib import asynccontextmanager
 import asyncio,os,secrets,logging,shutil,uuid,json
@@ -14,7 +14,7 @@ from .media import ROOT,PROJECT,OBJECTS,CACHE,EXPORT,RAW,TYPES,Path,cv,np,encode
 from .state import get,catalog,add,history,filmstrip,Conflict
 from .pixels import render,big_lock,export
 from .actions import apply,clean_preview
-from . import vision,darktable,library,compute,inference,warp,storage,custom,looks,panel_review,prompts,aesthetics
+from . import color,diagnostics,icc,quantize,vision,rawtherapee,rt_profile,library,compute,inference,warp,storage,custom,looks,panel_review,prompts,aesthetics
 
 PORT=int(os.getenv('PHOTOCORE_PORT','7926'))
 HOSTS=[f'127.0.0.1:{PORT}',f'localhost:{PORT}']
@@ -31,13 +31,14 @@ async def lifespan(app):
         yield
     finally:
         custom.pool.close()
+        rawtherapee.staged.close()
 
 
 app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None,lifespan=lifespan)
 app.add_middleware(TrustedHostMiddleware,allowed_hosts=['127.0.0.1','localhost'])
 live=Live(PORT)
 log=logging.getLogger('uvicorn.error')
-DIST=ROOT/'web/dist'
+DIST=ROOT/'web/dist-rt'
 def same_origin(req):
     host=req.headers.get('host','')
     return host in HOSTS and req.headers.get('origin','http://'+host)=='http://'+host
@@ -68,7 +69,7 @@ def index():
     r.set_cookie('pc'+str(PORT),COOKIE,httponly=True,samesite='strict')
     return r
 @app.get('/health')
-def health():return {'service':'PhotoCore','version':'0.2'}
+def health():return {'service':'PhotoCore','version':'0.3','engine':'RawTherapee','rtVersion':rt_profile.VERSION}
 @app.websocket('/events')
 async def ws(w:WebSocket):
     if not same_origin(w) or w.cookies.get('pc'+str(PORT))!=COOKIE:return await w.close(code=1008)
@@ -191,7 +192,11 @@ async def select_source(key:str,request:Request):
     return opened(request,d)
 @app.get('/api/doctor')
 def diag():
-    return dict(project=str(PROJECT),compute=compute.status(),custom=custom.pool.status(),inference=inference.status(),develop=darktable.diagnostic,pid=os.getpid(),libraw=rawpy.libraw_version,darktable=darktable.EXE.exists(),
+    try:
+        cms={'version':icc.version(),'working':'linear-rec2020','engine':'RawTherapee','spaces':list(icc.SPACES)}
+    except ValueError as e:
+        cms={'error':str(e)}
+    return dict(project=str(PROJECT),color=cms,compute=compute.status(),custom=custom.pool.status(),inference=inference.status(),develop=rawtherapee.status(),pid=os.getpid(),libraw=rawpy.libraw_version,
         models={p.name:p.stat().st_size for p in vision.MODELS.iterdir() if p.suffix in ['.task','.tflite','.onnx']})
 @app.get('/api/doc/{doc}')
 def read(doc:str,request:Request,compact:bool=False):
@@ -202,7 +207,7 @@ def read(doc:str,request:Request,compact:bool=False):
                     feather=mask['feather'],strokeCount=len(mask['strokes']))
     return opened(request,{**{key:d[key] for key in ('rev','head','paused','panelRev','panelReview','panelSuggestAfter') if key in d},
             **({'toneStage':d['state']['custom'].get('toneStage','before')} if d['state'].get('custom') else {}),
-            'meta':{key:d['meta'][key] for key in ('id','name','w','h')},
+            'meta':{key:d['meta'][key] for key in ('id','name','w','h','raw')}, 'color':d['color'], 'develop':d['state']['develop'],
             'mask':summary(d['state']['mask']),
             'layers':[dict(name=layer['name'],mask=summary(layer['mask'])) for layer in d['state']['layers']]})
 @app.post('/api/panel-review/{doc}')
@@ -219,26 +224,97 @@ def hist(doc:str):return history(doc)
 def thumbnail(doc:str):
     return Response(encode(proxy(get(doc)['meta']['master'],200)),media_type='image/jpeg')
 @app.get('/api/raw/{doc}',dependencies=[Depends(follow)])
-def raw(doc:str,mode:str='inspect',x:int=0,y:int=0,w:int=1,h:int=1):
+def raw(doc:str,mode:str='inspect',x:int=0,y:int=0,w:int=1,h:int=1,query:str='',profile:str=''):
     meta=get(doc)['meta']
     p=Path(meta['path'])
     from .media import filehash
     if filehash(p)!=meta['hash']:raise ValueError('原片指纹已变化')
+    if mode=='optics':
+        s=get(doc)['state']
+        return dict(camera=meta['info'].get('camera'),lens=meta['info'].get('lens'),
+                    lensfun=rawtherapee.status()['lensfun'],
+                    settings={k:s['develop'][k] for k in ('lensMode','distortion','vignetting','lensCA','rawCA')})
     if mode not in ['thumbnail','inspect','unpack','sample','histogram','clipping']:raise ValueError('未知 RAW 操作')
     r=read_raw(p,mode,(x,y,w,h))
     if mode=='thumbnail':return Response(r,media_type='image/jpeg')
     return r
+@app.get('/api/develop/{doc}')
+def develop_info(doc:str,full:bool=False):
+    d=get(doc)
+    s=d['state']
+    raw=d['meta']['raw']
+    def valid(k):return raw or k not in rt_profile.RAW_ONLY
+    return dict(engine='RawTherapee',version=rt_profile.VERSION,head=d['head'],rev=d['rev'],
+                settings=s['develop'],profile=s['rt']['profile'],profiles=list(rt_profile.PROFILES),
+                numeric={k:dict(min=v[2],max=v[3],step=v[4],unit=v[8]) for k,v in rt_profile.NUMERIC.items()},
+                flags=[k for k in rt_profile.FLAGS if valid(k)],curves=list(rt_profile.CURVES),
+                choices={k:list(v[2])+(['off'] if k=='whiteBalance' else []) for k,v in rt_profile.CHOICES.items() if valid(k)},
+                **({'pp3':rawtherapee.recipe(s['rt']['recipe']).decode('utf8')} if full else {}))
+
 @app.get('/api/landmarks/{doc}',dependencies=[Depends(follow)])
 def points(doc:str,kind:str='face'):
     if kind not in ['face','pose']:raise ValueError('需为 face 或 pose')
     return vision.landmarks(get(doc)['state']['master'],kind)
+@app.get('/api/icc')
+def profiles():
+    return icc.catalog()
+
+@app.post('/api/icc')
+def add_profile(file:UploadFile):
+    if Path(file.filename or '').suffix.lower() not in ('.icc','.icm'):
+        raise ValueError('请选择 .icc 或 .icm 文件')
+    return icc.register(file.file.read(icc.MAX_ICC+1))
+
+class ColorRequest(BaseModel):
+    dither:bool=False
+    model_config=ConfigDict(extra='forbid',strict=True)
+    head:int|None=Field(None,ge=1)
+    full:bool=False
+    patch:dict|None=None
+    space:str=Field('srgb',max_length=68)
+    intent:str='perceptual'
+    bpc:bool=True
+
+class SampleRequest(BaseModel):
+    stage:Literal['display']='display'
+    model_config=ConfigDict(extra='forbid',strict=True)
+    x:int=Field(ge=0)
+    y:int=Field(ge=0)
+    radius:int=Field(2,ge=0,le=10)
+    head:int|None=Field(None,ge=1)
+    space:str=Field('srgb',max_length=68)
+    intent:str='perceptual'
+    bpc:bool=True
+    paper:bool=False
+
+
+@app.post('/api/color/{doc}/auto')
+def color_auto(doc:str,body:ColorRequest):
+    d=get(doc,body.head)
+    with big_lock:
+        return dict(develop={'autoExposure':True,'whiteBalance':'autitcgreen' if d['meta']['raw'] else 'autold'})
+
+
+@app.post('/api/color/{doc}/sample')
+def color_sample(doc:str,body:SampleRequest):
+    d=get(doc,body.head)
+    with big_lock:
+        return color.sample(d,**body.model_dump(exclude={'head','stage'}))
+
+
+@app.post('/api/color/{doc}')
+def color_report(doc:str,body:ColorRequest):
+    d=get(doc,body.head)
+    if body.patch:d=clean_preview(d,body.patch)
+    with big_lock:
+        return color.analyze(d,body.space,body.full,body.intent,body.bpc,body.dither)
+
 @app.post('/api/view/{doc}',dependencies=[Depends(follow)])
 def view(doc:str,body:dict,request:Request):
     d=get(doc,body.get('head'))
     patch=body.get('patch')
     source=body.get('source','current')
-    if source not in ('original','base','current','mask','diff','overlay','warp_diff'):raise ValueError('未知图像源')
-    if patch:d=clean_preview(d,patch)
+    if source not in ('standard','neutral','unclipped','original','base','current','mask','diff','overlay','warp_diff','gamut','clipping','clipping8','proof'):raise ValueError('未知图像源')
     rect=body.get('rect')
     if rect:
         x,y,w,h=map(int,rect)
@@ -246,11 +322,40 @@ def view(doc:str,body:dict,request:Request):
         rect=[x,y,w,h]
     edge=max(128,min(int(body.get('edge',1600)),3200))
     fmt=body.get('format','jpg')
+    canvas=body.get('canvas','srgb')
+    if canvas not in ('srgb','display-p3'):
+        raise ValueError('画布支持 sRGB 或 Display P3')
+    if source not in ('proof','current','original','standard','neutral','unclipped'):
+        canvas='srgb'
+    if source in ('standard','neutral','unclipped'):
+        if patch:raise ValueError('参考视图不接受试调，请使用 current')
+        from .state import State
+        d={**d,'state':State(**rawtherapee.reference_state(d,source)).model_dump()}
+        source='current'
+    if patch:
+        fast=request.state.actor=='user' and not rect and source=='current' and canvas=='srgb' and body.get('draft') is True
+        d=clean_preview(d,patch,draft=edge if fast else 0)
     preview_edge=body.get('preview_edge')
     if preview_edge is not None and (not rect or type(preview_edge)!=int or not 64<=preview_edge<=3200 or fmt=='stats'):
         raise ValueError('局部预览需要 rect，最长边为 64 至 3200 像素')
     with big_lock if rect else __import__('contextlib').nullcontext():
-        img=render(d,edge,rect,source)
+        if source in ('proof','clipping','clipping8','gamut'):
+            space=body.get('space','srgb')
+            intent=body.get('intent','perceptual')
+            if (not isinstance(space,str) or len(space)>68 or not isinstance(intent,str)
+                    or intent not in icc.INTENTS or type(body.get('bpc',True)) is not bool
+                    or type(body.get('dither',False)) is not bool):
+                raise ValueError('校样参数无效')
+            if source=='proof':
+                paper=body.get('paper',False)
+                if type(paper) is not bool:raise ValueError('纸白模拟参数无效')
+                img=color.proof(d,edge,space,intent,body.get('bpc',True),rect,canvas=canvas,paper=paper)
+            else:
+                img=color.overlay(d,edge,source,space,rect,intent=intent,bpc=body.get('bpc',True),
+                                  dither=body.get('dither',False))
+        elif canvas!='srgb':
+            img=color.canvas_view(d,edge,source,canvas,rect)
+        else:img=render(d,edge,rect,source)
         if preview_edge is not None:
             if max(img.shape[:2])>preview_edge:
                 img=cv.resize(img,size_fit(img.shape[1],img.shape[0],preview_edge),interpolation=cv.INTER_AREA)
@@ -258,14 +363,13 @@ def view(doc:str,body:dict,request:Request):
                 img=cv.convertScaleAbs(img,alpha=1/257.)
                 fmt='png'
         if fmt=='stats':
-            return {'width':img.shape[1],'height':img.shape[0],'mean':img.mean(axis=(0,1)).tolist(),
-                    'rgb': [np.histogram(img[:,:,k],bins=256,range=(0,65536))[0].tolist() for k in range(3)] if img.ndim==3 else []}
-        data=encode(img,fmt)
+            return diagnostics.preview(img)
+        data=encode(img,fmt,space=canvas,quantization=quantize.mode(d))
         media='image/png' if fmt=='png' else 'image/jpeg'
         if request.state.live and not d['paused'] and patch and source=='current':
             request.state.frame=(data,media,d['head'],d['rev'],rect)
         return Response(data,media_type=media,
-          headers={'X-Head':str(d['head']),'X-Size':f'{img.shape[1]}x{img.shape[0]}'})
+          headers={'X-Render-Quality':'draft' if '_draft' in d else 'final','X-Head':str(d['head']),'X-Size':f'{img.shape[1]}x{img.shape[0]}'})
 @app.post('/api/change/{doc}')
 async def change(doc:str,body:dict,request:Request):
     actor=request.state.actor

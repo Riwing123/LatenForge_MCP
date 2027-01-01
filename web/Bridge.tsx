@@ -172,7 +172,7 @@ function address(field:string,s:any):[any,string]{
  return [s[group],key]
 }
 function current(doc:Doc,draft:any){
- return {...doc.state,params:doc.state.custom?.params,...draft}
+ return {...doc.state,params:doc.state.custom?.params,...draft,develop:{...doc.state.develop,...draft.develop}}
 }
 export function readField(doc:Doc,draft:any,key:string){
  const [target,prop]=address(key,current(doc,draft))
@@ -182,7 +182,7 @@ export function updateFields(doc:Doc,draft:any,patch:Record<string,number>){
  const state=current(doc,draft),out={...draft},dirty=new Set<string>()
  for(const [key,value] of Object.entries(patch)){
    const top=key.split('.')[0],group=top==='custom'?'params':top
-   if(!dirty.has(group)){out[group]=structuredClone(state[group]);dirty.add(group)}
+   if(!dirty.has(group)){out[group]=structuredClone(group==='develop'?draft.develop||{}:state[group]);dirty.add(group)}
    const [target,prop]=address(key,out)
    target[prop]=value
    if(group==='warp')out.warp.enabled=true

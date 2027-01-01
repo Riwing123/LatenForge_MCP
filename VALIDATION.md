@@ -1,5 +1,21 @@
 # Validation
 
+## RawTherapee development and color management
+
+See [the architecture and measurements](docs/rawtherapee.md). Run each command in the repository root. The QA tools create disposable projects. The RAW check reads only the supplied test input. Use enough free space for several full-size floating-point results.
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.bench_color
+.\.venv\Scripts\python.exe -m scripts.rt_smoke C:\fixtures\test.arw
+.\.venv\Scripts\python.exe -m scripts.mcp_smoke
+py.exe -3.12 -m scripts.color_e2e
+py.exe -3.12 -m scripts.rt_e2e
+```
+
+The last two checks use system Python with Playwright and headless Edge. Pass a RAW fixture to `scripts.rt_e2e` to exercise the three reference views. The benchmark reports cold and warm draft latency separately from a quality render and cache hit. The RAW smoke test replays an exported PP3 in the official CLI, compares every linear RGB sample within 0.0001, checks an exact crop against a tagged 16-bit export, verifies history and rehashes the source. The MCP check uses a generated gradient and a random port.
+
+Optional Adobe comparison tools require a local installation and matching reference files. `scripts.compare_raw --prepare SOURCE FOLDER` creates separate ARW copies and Camera Raw sidecars for external comparison. Run the generated JSX in Photoshop with full-size 16-bit uncompressed sRGB output. `--compare FOLDER` checks the references and compares RT neutral adjustments on a common pixel grid. It rejects mismatched geometry. The reference controls have different semantics, so this check is descriptive.
+
 ## Reproduce
 
 Run the build from [Quick start](README.md#quick-start) on Windows x64. Unit tests use temporary projects. A real-photo ROI check is skipped if its optional local fixture is absent. OpenCL-specific comparisons may skip when no supported device is available.

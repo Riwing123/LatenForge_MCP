@@ -3,12 +3,11 @@ from PIL import Image
 from mcp.client.stdio import StdioServerParameters,stdio_client
 from mcp.client.session import ClientSession
 from photocore import ROOT, Studio
-async def run():
+async def run(studio):
     # A one-shot stdio test client closes its entire process tree on Windows.
     # Keep the shared studio owned by the caller across MCP sessions.
-    studio=Studio()
     doc=studio.docs()[0]
-    env={'PHOTOCORE_PORT':os.getenv('PHOTOCORE_PORT','7926'),'PHOTOCORE_AUTO_UI':'0'}
+    env={'PHOTOCORE_PORT':str(studio.port),'PHOTOCORE_AUTO_UI':'0'}
     async with stdio_client(StdioServerParameters(command=sys.executable,args=['mcp_bridge.py'],env=env)) as (r,w):
         async with ClientSession(r,w) as s:
             init=await s.initialize()
@@ -16,6 +15,25 @@ async def run():
             assert 'open_in_codex' in init.instructions and 'codexPanel' in init.instructions
             names=[t.name for t in (await s.list_tools()).tools]
             assert {'pc_design','pc_field','pc_compute','pc_contexts','pc_next_event','pc_finish_event','pc_apply_event','pc_canvas','pc_connect','pc_link','pc_progress'}<=set(names)
+            assert {'pc_color','pc_profiles','pc_import_profile','pc_sample'}<=set(names)
+            assert 'pc_develop' in names
+            native=await s.call_tool('pc_develop',{'doc':doc['id'],'full':True})
+            assert not native.is_error
+            config=native.structured_content or json.loads(native.content[0].text)
+            assert config['engine']=='RawTherapee' and 'pp3' in config
+            for source in ('standard','neutral','unclipped','current'):
+                args={'doc':doc['id'],'source':source,'rect':[10,10,128,128]}
+                if source=='current':args['patch']={'develop':{'exposure':.65},'mask':{'invert':True},'tone':{'localEV':.2}}
+                image=await s.call_tool('pc_view',args)
+                assert not image.is_error and image.content[0].type=='image'
+            profiles=await s.call_tool('pc_profiles',{})
+            assert not profiles.is_error
+            analysis=await s.call_tool('pc_color',{'doc':doc['id'],'space':'display-p3','dither':True})
+            assert not analysis.is_error
+            sample=await s.call_tool('pc_sample',{'doc':doc['id'],'x':64,'y':64,'radius':2})
+            assert not sample.is_error
+            result=sample.structured_content or json.loads(sample.content[0].text)
+            assert result['model']=='RGB' and len(result['rgb16'])==3 and result['pixels']==25
             print(names)
             assert {'pc_get_aesthetics','pc_set_aesthetics'}<=set(names)
             prefs=await s.call_tool('pc_get_aesthetics',{})
@@ -60,4 +78,10 @@ async def run():
             with Image.open(io.BytesIO(base64.b64decode(heal.content[0].data))) as image:
                 assert image.size==(5,5) and image.format=='PNG'
             assert studio.get(doc['id'])['rev']==doc['rev']
-if __name__=='__main__':asyncio.run(run())
+if __name__=='__main__':
+    from scripts.qa_studio import temporary_studio
+    with temporary_studio() as (folder,studio):
+        path=folder/'chart.png'
+        Image.linear_gradient('L').convert('RGB').save(path)
+        studio.link(path)
+        asyncio.run(run(studio))

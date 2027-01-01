@@ -5,16 +5,17 @@ import numpy as np
 from photocore import ROOT,Studio
 s=Studio(7927)
 project=Path(s.request('doctor')['project']).resolve()
-assert project==ROOT/'.runtime/Qa.pcore'
+assert project==ROOT/'.runtime/Qa-RT.pcore'
 os.environ['PHOTOCORE_PROJECT']=str(project)
 from app.media import array,put
 from app.pixels import render
-from app.state import catalog,get,validate,State
+from app.state import catalog,get,validate,initial_state
+from app.actions import clean_preview
 from app import vision,compute,inference
 from app.looks import film
 doc=get(catalog()[0]['id'])
 master=doc['meta']['master']
-doc['state']=State(master=master).model_dump()
+doc['state']=initial_state(doc['meta'])
 print(doc['meta']['w'],doc['meta']['h'])
 if '--portrait' in sys.argv:
     from scripts.portrait_fixture import plan
@@ -24,7 +25,8 @@ if '--portrait' in sys.argv:
     doc['state']['warp']=design
 else:
     doc['state']['points']=[dict(x=2170+i*71,y=3500+i*24,dx=(-1)**i*7.25,dy=1.25,r=203) for i in range(9)]
-doc['state']['tone'].update(ev=.34,contrast=7,shadows=4,temp=-4,sat=16)
+doc=clean_preview(doc,{'develop':dict(exposure=.34,contrast=7,shadows=4,saturation=16),
+                       'mask':{'invert':True},'tone':{'localEV':.2,'localSat':10}})
 doc['state']['look']={'asset':film('chrome'),'name':'test','strength':.68}
 doc['state']=validate(doc['state'],doc['meta'])
 if '--portrait' in sys.argv:

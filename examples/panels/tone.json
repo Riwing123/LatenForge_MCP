@@ -10,9 +10,9 @@
     {"x": 120, "y": 12},
     {"x": 120, "y": 132},
     {
-      "x": 120, "y": 72, "label": {"zh": "色温与曝光", "en": "Warmth & exposure"},
-      "bx": "tone.temp", "sx": 1.08, "minX": -100, "maxX": 100, "stepX": 1,
-      "by": "tone.ev", "sy": -12, "minY": -5, "maxY": 5, "stepY": 0.05
+      "x": 120, "y": 72, "label": {"zh": "饱和度与曝光", "en": "Saturation & exposure"},
+      "bx": "develop.saturation", "sx": 1.08, "minX": -100, "maxX": 100, "stepX": 1,
+      "by": "develop.exposure", "sy": -12, "minY": -5, "maxY": 5, "stepY": 0.05
     }
   ],
   "shapes": [

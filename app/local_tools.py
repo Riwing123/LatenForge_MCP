@@ -1,7 +1,7 @@
 """Tool decisions shared by the inspector and the photo agent. Never start models here."""
 import sys
 from importlib.util import find_spec
-from . import compute, darktable, inference, media, vision
+from . import compute, rawtherapee, inference, media, vision, icc
 
 
 def inventory(*, direct_only=False):
@@ -44,17 +44,27 @@ def inventory(*, direct_only=False):
          fallback='缩小半径，分开轮廓两侧。高频纹理从同图相邻区域仿制或写单图算法。',
          call='pc_edit · {"op":"edit","patch":{"heal":{"spots":[[320,240,5]],"opacity":0.9}}}',
          loaded=callable(getattr(media.cv, 'inpaint', None)), missing=['cv.inpaint'])
-    tool('raw', 'darktable', 'darktable-org/darktable', '用显影参数或 XMP 重新生成 16 位底图',
-         when='RAW 白平衡、曝光基准或高光需要从原始数据重新处理，或需复用显影配方。',
-         needs='原片可读且指纹未变。提供 stack 模块列表或已存的 xmp 配方标识。',
-         output='更新显影底图和配方，后续调色、蒙版和图层会作用于新底图。',
-         avoid='不用于局部去瑕或只调一个滑杆。不能改变画布尺寸，重算后需复核既有调整。',
-         fallback='无需重新显影时用 patch.tone。高光存疑时先用 LibRaw 看各通道。',
-         call='pc_edit · op=develop, stack / xmp', missing=[] if darktable.EXE.is_file() else ['darktable-mcp.exe'])
+    tool('raw', 'RawTherapee', 'RawTherapee/RawTherapee', 'RAW 显影、全局光色、降噪、锐化和 Lensfun 镜头校正',
+         when='全局调整可用 patch.develop，可与单图算法、局部蒙版、修形和图层自由组合。可直接试调。',
+         needs='原片可读。pc_develop 查看参数、当前 PP3 与可用范围。profile 会重置整份 RT 配方。',
+         output='返回共享显影参数和高精度底图。pc_view 可选 standard、neutral、unclipped、current，rect 查看原尺寸。',
+         avoid='确认传感器过曝用 pc_raw；局部曝光和饱和度用蒙版及 tone.localEV、tone.localSat。',
+         fallback='超出 RT 能力时可直接用 Studio.install 编写单图算法。由智能体自主选择。',
+         call='pc_edit · patch.develop 或 op=develop, settings；pc_export · pp3',
+         missing=[] if rawtherapee.CLI.is_file() else ['rawtherapee-cli.exe'])
+    cmm=icc.runtime_status()
+    tool('color', 'Little CMS 2', 'mm2/Little-CMS', '转换 ICC，检查裁切、色域、色差与印刷分色',
+         when='跨软件交付、宽色域或印刷校样，或需定位颜色异常、量化色带和新增裁切。',
+         needs='选择目标 space 和 intent。取样用原尺寸坐标。印刷使用用户指定的 CMYK ICC。',
+         output='校样预览、分通道直方图、转换色差、取样值和墨量。检查不改照片，导出按目标配置转换。',
+         avoid='数值不能代替观感或实体校色。full=true 开销较高。只在已知错标时重新指定源 ICC。',
+         fallback='先查局部或预览统计。没有目标印刷配置时使用带 ICC 的 RGB 交付，不猜测分色条件。',
+         call='pc_profiles / pc_import_profile / pc_color / pc_sample / pc_view · source=proof / gamut / clipping / clipping8',
+         **cmm)
     tool('raw', 'LibRaw', 'LibRaw/LibRaw', '检查传感器电平、直方图和高光溢出',
          when='判断 RAW 亮部是否真有细节可恢复，区分预览过亮和传感器饱和。',
          needs='RAW 原片。按需选择概况、直方图或溢出统计，取样才用 unpack。',
-         output='只读传感器数据。坐标未经旋转，不能直接用作画布坐标。',
+         output='只读传感器数据。clipping 返回各通道和拜耳 2×2 感光点组的部分、全部饱和计数。部分饱和可能仍有结构。整组饱和只能估算。坐标未经旋转。',
          avoid='无法改变曝光或恢复已饱和的数据。JPEG、PNG 无传感器读数。',
          fallback='检查 pc_view 的 base 和 current，再用显影或局部曝光压亮部。',
          call='pc_raw · mode=inspect / histogram / clipping / unpack', loaded=bool(media.rawpy.libraw_version))
@@ -121,14 +131,14 @@ def inventory(*, direct_only=False):
          output='抗锯齿覆盖率，作为增减选区的笔触。', avoid='不会自动识别物体，不解析完整 SVG 文件。',
          fallback='复杂自然边缘先分割，再用画笔修边。', loaded='aggdraw' in sys.modules,
          missing=[] if find_spec('aggdraw') else ['aggdraw'])
-    tool('support', 'Pillow', 'python-pillow/Pillow', '处理 ICC 色彩配置和常用图像编解码',
-         when='读入常用位图、转换色彩配置或输出分享图。', needs='受支持的图片、色彩配置和导出参数。',
+    tool('support', 'Pillow', 'python-pillow/Pillow', '读取嵌入配置、图像方向与常用图像编解码',
+         when='读入常用位图、识别色彩标签或输出分享图。', needs='受支持的图片、色彩配置和导出参数。',
          output='解码像素或生成带指定配置的图像文件。', avoid='不能判断 RAW 过曝，也不负责主体识别。',
-         fallback='传感器检查用 LibRaw，高位深交付选 16 位 TIFF。', loaded='PIL' in sys.modules,
+         fallback='传感器检查用 LibRaw，ICC 转换与校样用 Little CMS 2。', loaded='PIL' in sys.modules,
          missing=[] if find_spec('PIL') else ['Pillow'])
     tool('support', 'tifffile', 'cgohlke/tifffile', '读写和校验高位深 TIFF',
          when='导入显影结果或交付保留色阶的 TIFF。', needs='兼容的像素数组、位深和压缩选项。',
          output='TIFF 像素及文件信息，可核对尺寸和位深。', avoid='不保存工作台可编辑的调色配方或 PSD 图层。',
-         fallback='分层交付选 PSD，显影配方选 XMP。', loaded='tifffile' in sys.modules,
+         fallback='分层交付选 PSD，显影配方选 PP3。', loaded='tifffile' in sys.modules,
          missing=[] if find_spec('tifffile') else ['tifffile'])
     return tools

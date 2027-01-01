@@ -4,7 +4,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright,expect
 from photocore import ROOT,Studio
 
-qa=ROOT/'.runtime/Qa.pcore'
+qa=ROOT/'.runtime/Qa-RT.pcore'
 left,right=(Studio(7927,thread=str(uuid.uuid4())) for _ in range(2))
 assert Path(left.request('doctor')['project']).resolve()==qa
 a,b=left.docs()[:2]

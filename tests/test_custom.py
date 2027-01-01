@@ -161,3 +161,25 @@ def render(image, params):
     while pool.status()['workers'] and time.monotonic() < end:
         time.sleep(.02)
     assert not pool.status()['workers']
+
+
+def test_float_worker_contract(pool,tmp_path):
+    op=install(tmp_path,"""
+import numpy as np
+def render(image, params):
+    assert image.dtype==np.float32
+    return image * np.float32(params['gain'])
+""",gain=.25)
+    frame=np.linspace(-1.,8.,36*35*3,dtype=np.float32).reshape(36,35,3)
+    with pytest.raises(ValueError):
+        pool.render(frame,op,'doc')
+    op['colorSpace']='linear-rec2020'
+    for i in range(2):
+        result=pool.render(frame,op,'doc')
+        assert result.dtype==np.float32 and np.array_equal(result,frame*.25)
+    assert pool.status()['starts']==1
+    for body in ('image.astype("uint16")','image*float("nan")','image[:,:,0]'):
+        bad=install(tmp_path,'def render(image, params): return '+body)
+        bad['colorSpace']='linear-rec2020'
+        with pytest.raises(ValueError):
+            pool.render(frame,bad,'doc')

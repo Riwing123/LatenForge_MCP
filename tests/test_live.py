@@ -191,3 +191,18 @@ def test_slow_tab_has_bounded_queue():
     {'total':0,'completed':0},{'status':'invalid'},{'completed':True,'total':2}])
 def test_no_invented_progress(args):
     with pytest.raises(ValueError):Progress(title='stage',**args)
+
+
+def test_launcher_rejects_a_previous_studio_without_starting_a_second_server(monkeypatch):
+    import json
+    from unittest.mock import Mock
+    from scripts import launch
+    import pytest
+    connection=Mock()
+    monkeypatch.setattr(launch.http.client,'HTTPConnection',lambda *a,**kw:connection)
+    response=connection.getresponse.return_value
+    response.read.return_value=json.dumps({'service':'PhotoCore','version':'0.2'}).encode()
+    with pytest.raises(RuntimeError,match='previous studio'):launch.ready()
+    connection.close.assert_called_once()
+    response.read.return_value=json.dumps({'service':'PhotoCore','engine':'RawTherapee'}).encode()
+    assert launch.ready()

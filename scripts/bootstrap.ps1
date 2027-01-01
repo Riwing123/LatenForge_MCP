@@ -1,5 +1,5 @@
 # Windows x64. Creates local runtime only. Rebuild with PhotoCore closed.
-param([switch]$Cuda)
+param([switch]$Cuda,[switch]$CliOnly)
 $ErrorActionPreference='Stop'
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 New-Item -ItemType Directory -Path .runtime -Force | Out-Null
@@ -38,9 +38,15 @@ if ($Cuda -and !(Test-Path .runtime\cuda\onnxruntime\__init__.py)) {
 }
 npm.cmd --prefix web ci
 if ($LASTEXITCODE) {throw 'npm ci failed'}
-if (!(Test-Path .runtime\darktable\app\bin\darktable-mcp.exe)) {
-    & "$PSScriptRoot\dt.ps1"
-    if ($LASTEXITCODE) {throw 'darktable setup failed'}
+if (!(Test-Path .runtime/rawtherapee/app/rawtherapee-cli.exe)) {
+    & "$PSScriptRoot/rt.ps1"
+}
+if (!$CliOnly -and !(Test-Path .runtime/rt-build/lf-rt-worker.exe)) {
+    try {
+        & "$PSScriptRoot/build_rt_worker.ps1" -LocalPackages
+    } catch {
+        Write-Warning "Interactive worker unavailable. Full-quality RT CLI remains active. $_"
+    }
 }
 & $py -m scripts.models
 if ($LASTEXITCODE) {throw 'Model download or verification failed'}

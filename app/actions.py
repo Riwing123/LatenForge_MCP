@@ -5,16 +5,25 @@ from .media import *
 from .pixels import render,alpha,export,big_lock
 import re
 from copy import deepcopy
-from . import custom, darktable
+from . import custom, rawtherapee
 
-def clean_preview(d,patch):
+def clean_preview(d,patch,*,draft=0):
     s=deepcopy(d['state'])
     if not patch: return d
-    if set(patch)-{'tone','points','mask','layers','heal','panel','params','look','warp','values','warpEnabled','toneStage'}:raise ValueError('需使用专用命令处理此属性')
+    if not isinstance(patch,dict) or set(patch)-{'tone','develop','points','mask','layers','heal','panel','params','look','warp','values','warpEnabled','toneStage'}:
+        raise ValueError('需使用专用命令处理此属性')
+    fast=None
+    if 'develop' in patch:
+        result=rawtherapee.develop(d['meta'],s,patch['develop'],draft=draft)
+        fast=result.pop('_draft',None)
+        s.update(result)
     if 'toneStage' in patch:
         if not s['custom']:raise ValueError('当前照片没有自定义算法')
         s['custom']['toneStage']=patch['toneStage']
-    if 'tone' in patch:s['tone'].update(patch['tone'])
+    if 'tone' in patch:
+        if not isinstance(patch['tone'],dict) or set(patch['tone'])-{'localEV','localSat'}:
+            raise ValueError('全局调色请使用 patch.develop，例如 exposure、contrast、temperature')
+        s['tone'].update(patch['tone'])
     if 'mask' in patch:s['mask'].update(patch['mask'])
     if 'params' in patch:
         if not s['custom'] or not set(patch['params'])<=set(s['custom']['params']):raise ValueError('未知扩展参数')
@@ -28,7 +37,7 @@ def clean_preview(d,patch):
     if 'warpEnabled' in patch:
         if not s.get('warp'):raise ValueError('未加载自主修形方案')
         s['warp']['enabled']=patch['warpEnabled']
-    return {**d,'state':validate(s,d['meta'])}
+    return {**d,'state':validate(s,d['meta']),**({'_draft':fast} if fast is not None else {})}
 def freeze_mask(d,rect=None):
     meta=d['meta'];a=alpha(d['state']['mask'],meta,meta['w'],meta['h'],rect)
     if a is None or not a.any():raise ValueError('请先选取需要处理的区域')
@@ -93,7 +102,7 @@ def apply(doc,body,actor):
         elif not plan:s['panel']=DEFAULT_PANEL
         elif '<WarpEditor' not in s['panel']:s['panel']='<WarpEditor />\n'+s['panel']
     elif op=='reset':
-        s=store.State(master=m['master'],xmp=m.get('xmp'),protection=s['protection']).model_dump()
+        s=store.initial_state(m,s['protection'])
     elif op=='ui':
         from .bridge import publish_text
         publish_text(d,body,fingerprint)
@@ -164,26 +173,43 @@ def apply(doc,body,actor):
     elif op=='protect':
         if s['protection']:raise Conflict('请先解除当前保护区')
         with big_lock:
-            a=freeze_mask(d);s['protection']=dict(mask=put(a),rgb=put(render(d,0)))
+            a=freeze_mask(d)
+            lock=dict(mask=put(a),rgb=put(render(d,0)))
+            # Frozen display pixels always remain available. For deterministic
+            # RT stacks, keep the immutable source revision for other profiles.
+            # Never re-run a user algorithm to recover a protected region.
+            if not s['custom']:
+                lock['colorHead']=d['head']
+            s['protection']=lock
     elif op=='unlock':s['protection']=None
+    elif op=='assign_profile':
+        if m.get('raw') or (s.get('rt') or {}).get('wide'):
+            raise ValueError('指定输入配置仅适用于未在暗房显影的 RGB 文件')
+        space=body.get('space')
+        if not isinstance(space,str) or not space or len(space)>68:
+            raise ValueError('未知的输入配置')
+        if space=='original':
+            s.update(master=m['master'],inputICC=None)
+        else:
+            src=Path(m['path'])
+            with big_lock:
+                if filehash(src)!=m['hash']:raise ValueError('原片已变化，无法指定输入配置')
+                info={'space':space}
+                pixels=decode(src,capture=info,assign=space)
+                if pixels.shape!=(m['h'],m['w'],3) or filehash(src)!=m['hash']:
+                    raise ValueError('照片或画布尺寸发生变化，原版本保持不变')
+                info['master']=put(pixels)
+                s.update(master=info['master'],inputICC=info)
     elif op=='develop':
-        stack=body.get('stack',[])
-        if len(stack)>64 or any(set(x)-{'operation','params','multi_priority','enabled'} or not re.fullmatch('[a-z0-9_]+',x['operation']) for x in stack):raise ValueError('无效显影参数')
-        src=Path(m['path'])
-        if filehash(src)!=m['hash']:raise ValueError('原片指纹已变化，拒绝重算')
-        with big_lock:
-            recipe=body.get('xmp')
-            if recipe and filehash(sidecar(recipe))!=recipe:raise ValueError('配方已变化')
-            data,recipe_id=dark_master(src,stack,sidecar(recipe) if recipe else None)
-            if data.shape[:2]!=(m['h'],m['w']):raise ValueError('输出尺寸变化，请在新工程处理几何变换')
-            s.update(dt=stack,master=put(data),xmp=recipe_id)
+        if 'settings' not in body:raise ValueError('请提供 RawTherapee settings')
+        s=clean_preview(d,{'develop':body['settings']})['state']
     elif op=='custom':
         meta=body['operation']
         if meta is not None:
             k=safe_id(meta['hash'])
             if not (custom.TRUSTED/k).is_file():raise ValueError('算法未经本机确认')
             meta={'hash':k,'params':{k:float(v) for k,v in meta['params'].items()},
-                  **{key:meta[key] for key in ('toneStage','panelHints') if key in meta}}
+                  **{key:meta[key] for key in ('toneStage','panelHints','colorSpace') if key in meta}}
         s.update(custom=meta,panel=body.get('panel',DEFAULT_PANEL))
         test=clean_preview(d,{'panel':s['panel']})
         render(test,400)

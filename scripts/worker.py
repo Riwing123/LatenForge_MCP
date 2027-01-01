@@ -30,12 +30,17 @@ def load(script):
 
 def run(fn, request):
     with closing(SharedMemory(name=request['memory'])) as shm:
-        frame = np.ndarray(tuple(request['shape']), dtype=np.uint16, buffer=shm.buf)
+        dtype = {'uint16':np.uint16, 'float32':np.float32}[request['dtype']]
+        frame = np.ndarray(tuple(request['shape']), dtype=dtype, buffer=shm.buf)
         # A plugin may modify or retain its input. Give it owned memory that
         # cannot alias a future frame or outlive the underlying mapping.
         out = fn(frame.copy(), request['params'])
-        if not isinstance(out, np.ndarray) or out.dtype != np.uint16 or out.shape != frame.shape:
-            raise ValueError('扩展必须返回等尺寸 RGB16')
+        if not isinstance(out, np.ndarray) or out.dtype != dtype or out.shape != frame.shape:
+            raise ValueError('扩展必须返回等尺寸 RGB16' if dtype==np.uint16 else '扩展必须返回等尺寸线性 RGB Float32')
+        if dtype==np.float32:
+            for y in range(0,len(out),256):
+                if not (np.abs(out[y:y+256])<=1.e12).all():
+                    raise ValueError('扩展返回非有限值或超过有效范围')
         frame[:] = out
 
 

@@ -14,6 +14,17 @@ refs = [*prefs["references"], {"address": "D:/例图/山谷.jpg", "note": "参�
 studio.save_aesthetics(prefs["revision"], references=refs)
 ```
 
+## 色彩与校样
+
+使用 `pc_develop(doc, full=True)` 获取当前设置、可选范围和 PP3。用 `patch.develop` 调整曝光、色温、曲线、HSV、降噪或镜头校正。可与自定义算法参数、蒙版、智能面板和图层同时提交。智能体自行决定何时查看 standard、neutral、unclipped、current 或 100% 的 rect。传感器溢出见 `pc_raw(doc, mode="clipping")`。
+
+- `pc_color(doc, space='srgb')` 可按需测量色域、转换色差、通道端点和新增裁切。`full=True` 检查原尺寸端点，成本较高。
+- `pc_view(doc, source='proof', space='display-p3')` 校样，`source` 另支持 `gamut`、`clipping`、`clipping8`。警告色只用于检查。
+- `pc_sample(doc, x, y)` 读取原尺寸局部 RGB 或 CMYK、Lab 和色差。坐标按原图像素计算。
+- `pc_profiles()` 列出工程配置。`pc_import_profile(path)` 导入指定的本地 ICC。导出时选择 `options.space` 和 `depth`。详见[工作流程](color-management.zh-CN.md)与[接口参数](bridge.md#color-management)。
+
+检测结果只辅助判断，智能面板无需等待全图检查。线性浮点单图算法可用 `Studio.install(..., color_space='linear-rec2020', tone_stage='after')`，保留负值和高光，返回同形状的有限 Float32 RGB。
+
 ## 局部修复
 
 去痘、去灰尘或处理细线时，先在原尺寸裁片上定位。以下坐标仅作演示，按照片修改。可以只传 `spots` 或只传 `strokes`。使用正向全图坐标，即使预览指定了 `rect`，也不减去裁片偏移。

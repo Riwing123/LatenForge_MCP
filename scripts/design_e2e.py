@@ -3,7 +3,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright,expect
 from photocore import Studio,ROOT
 s=Studio(7927)
-assert Path(s.request('doctor')['project']).resolve()==ROOT/'.runtime/Qa.pcore'
+assert Path(s.request('doctor')['project']).resolve()==ROOT/'.runtime/Qa-RT.pcore'
 k=s.docs()[0]['id']
 read=lambda:s.get(k)
 from scripts.portrait_fixture import plan

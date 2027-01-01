@@ -13,7 +13,7 @@
   <p>
     <a href="LICENSE"><img src="docs/badges/license.svg" alt="License · MIT"></a>
     <a href="docs/bridge.md"><img src="docs/badges/codex.svg" alt="Codex · MCP"></a>
-    <a href="app/darktable.py"><img src="docs/badges/raw.svg" alt="RAW · darktable + LibRaw"></a>
+    <a href="app/rawtherapee.py"><img src="docs/badges/raw.svg" alt="RAW · RawTherapee 5.13"></a>
     <a href="app/compute.py"><img src="docs/badges/device.svg" alt="GPU · OpenCL and optional CUDA"></a>
     <br>
     <a href="photocore.py"><img src="docs/badges/py.svg" alt="Python 3.12"></a>
@@ -52,7 +52,9 @@ On Windows x64, install Python 3.12 with the `py` launcher, Node.js 22.12+ or 24
 .\Start-PhotoCore.cmd
 ```
 
-On the first run, the setup script downloads dependencies, darktable, and model weights, then builds the native library and web editor. For CUDA inference, add `-Cuda` to the first command.
+On the first run, the setup script downloads dependencies, RawTherapee 5.13, and model weights, then builds the native library and web editor. For CUDA inference, add `-Cuda` to the first command.
+
+The new project is `data/Studio-RT.pcore`. Older projects are left untouched. Setup also attempts a native staged preview build. Use `-CliOnly` to skip that build. See [runtime and tests](docs/rawtherapee.md).
 
 The launcher starts the service silently. Open the [local editor](http://127.0.0.1:7926/) yourself, or run `.\Start-PhotoCore.cmd --browser` to open your system browser. Use **EN / 中** in the top bar to switch languages. Once your exports finish, run `.\Stop-PhotoCore.ps1` to stop the service.
 
@@ -73,7 +75,8 @@ Edit photos in multiple conversations at once. The top of each panel lists queue
 
 ## Tools
 
-- **Develop RAW files and grade color** with darktable and manual adjustments. Use LibRaw to read sensor data directly.
+- **[RawTherapee development](docs/rawtherapee.md)** shares a PP3 recipe between the inspector and Codex. Compare standard, neutral and Unclipped references and inspect sensor data via LibRaw.
+- **[Manage color](docs/color-management.md)** with linear Rec.2020 masters, clipping, gamut warnings, Lab samples, RGB and CMYK soft proofing.
 - **Prompts** opens the shared [Markdown workflow](WORKFLOW.md), the read-only [studio protocol](AGENTS.md) and the local tool inventory. **Aesthetic preferences** starts empty. Write your preferences or ask Codex to record them, and cite reference images by number using local paths or web addresses. Changes apply to new edits.
 - **Reuse local LUTs** in **Color → Pro → LUT library**. Import a single `.cube` to apply it immediately, or import multiple files or a folder to save them for later. Search, rename and apply LUTs across photos in the same project. Removing a library entry keeps its files and saved edits.
 - **Create masks and composites** with HQ-SAM, ViTMatte, point selections, and brush strokes. Lock pixels, import a patch, and compare lossless previews.
@@ -98,7 +101,7 @@ print(tile.shape, tile.dtype)
 
 ## Local data
 
-**Export** previews a saved revision and writes a new JPEG, PNG, TIFF, WebP or PSD in the project's `exports` directory. Choose dimensions, resampling, print resolution, profile and format-specific settings. Layered PSD preserves pixel layers and their masks, visibility, opacity and blend modes. Development, tone, warps and custom operations render into the base layer. An optional hidden original contains the imported RGB image. It is off by default.
+**Export** previews a saved revision and writes a new JPEG, PNG, TIFF, WebP or PSD in the project's `exports` directory. Choose dimensions, resampling, print resolution, ICC conversion and format-specific settings. Use a tagged 16-bit RGB TIFF for further editing, a separated TIFF with a printer profile for CMYK, or a 32-bit linear Rec.2020 TIFF for float workflows. Layered PSD preserves pixel layers and their masks, visibility, opacity and blend modes. Development, tone, warps and custom operations render into the base layer. An optional hidden original contains the imported RGB image. It is off by default.
 
 Open **Library** to manage indexed folders, the filmstrip and storage. Removing folder entries only changes the index. Clearing the filmstrip hides the photos. Restore them under **Filmstrip → Hidden**. **Storage** shows project usage and lets you clear regenerable cache files. Original photos, edits and exports remain intact.
 
@@ -112,7 +115,8 @@ The project is distributed under the [MIT License](LICENSE). External runtimes, 
 
 | Project | How Latent Forge uses it | Repository |
 | --- | --- | --- |
-| darktable | Develops RAW photos and applies XMP edits. | [darktable-org/darktable](https://github.com/darktable-org/darktable) |
+| Little CMS 2 | Converts ICC colors, handles print proofs and measures color differences. | [mm2/Little-CMS](https://github.com/mm2/Little-CMS) |
+| RawTherapee 5.13 | RAW development, global adjustments, detail processing and Lensfun corrections. | [RawTherapee](https://github.com/RawTherapee/RawTherapee/tree/5.13) |
 | LibRaw | Decodes camera RAW files and exposes sensor data. | [LibRaw/LibRaw](https://github.com/LibRaw/LibRaw) |
 | HQ-SAM | Selects subjects from points or a bounding box. | [SysCV/sam-hq](https://github.com/SysCV/sam-hq) |
 | ViTMatte | Refines transparency around hair and other fine edges. | [hustvl/ViTMatte](https://github.com/hustvl/ViTMatte) |

@@ -1,42 +1,28 @@
 """Immutable revision graph. One durable head per photograph; compare-and-swap on every write."""
 import contextlib,sqlite3,json,time,re,hashlib
 from xml.etree import ElementTree as ET
-from pydantic import BaseModel,ConfigDict,Field,model_validator
+from pydantic import BaseModel,ConfigDict,Field,model_validator,create_model
+from pathlib import Path
 from typing import Literal
 from .media import PROJECT,blob
 from . import warp as motion
 DB=PROJECT/'project.sqlite'
-DEFAULT_PANEL="""## 影调
-<Slider label="曝光" bind="tone.ev" min="-3" max="3" step="0.05" unit="EV" />
-<Slider label="对比度" bind="tone.contrast" />
-<Slider label="高光" bind="tone.highlights" />
-<Slider label="阴影" bind="tone.shadows" />
-## 色彩
-<Slider label="色温" bind="tone.temp" />
-<Slider label="色调" bind="tone.tint" />
-<Slider label="饱和度" bind="tone.sat" />
-## 质感
-<Slider label="褪色" bind="tone.fade" min="0" />
-<Slider label="暗角" bind="tone.vignette" min="0" />"""
+from . import rt_profile
+DEFAULT_PANEL="""## RawTherapee
+<Slider label="曝光" bind="develop.exposure" unit="EV" />
+<Slider label="对比度" bind="develop.contrast" />
+<Slider label="高光压缩" bind="develop.highlightCompression" />
+<Slider label="阴影" bind="develop.shadows" />
+<Slider label="色温" bind="develop.temperature" unit="K" />
+<Slider label="饱和度" bind="develop.saturation" />
+<Slider label="自然饱和度" bind="develop.vibrance" />"""
 class Base(BaseModel):
     model_config=ConfigDict(extra='forbid',allow_inf_nan=False)
 class Tone(Base):
-    ev:float=0
-    contrast:float=0
-    highlights:float=0
-    shadows:float=0
-    sat:float=0
-    temp:float=0
-    tint:float=0
-    fade:float=0
-    vignette:float=0
-    localEV:float=0
-    localSat:float=0
-    @model_validator(mode='after')
-    def bounds(self):
-        for k,x in self.model_dump().items():
-            if abs(x)>(5 if k in ('ev','localEV') else 100):raise ValueError('参数超出范围 '+k)
-        return self
+    # Only mask-local work belongs to the LF compositor.
+    localEV:float=Field(0,ge=-5,le=5)
+    localSat:float=Field(0,ge=-100,le=100)
+
 class Point(Base):
     x:float
     y:float
@@ -97,7 +83,21 @@ class PanelHints(Base):
             if any(k==name or k not in fields for k in hint.dependsOn):raise ValueError('未知控件依赖')
         return self.model_dump()
 
+class AssignedProfile(Base):
+    space:str=Field(max_length=68)
+    inputProfile:str=Field(max_length=100)
+    inputModel:Literal['RGB']='RGB'
+    profileHash:str=Field(pattern=r'^[a-f0-9]{64}$')
+    bits:Literal[8,16,32]
+    tagged:bool
+    wide:str|None=None
+    master:str|None=None
+
+
 class State(Base):
+    rt:dict|None=None
+    develop:dict=Field(default_factory=dict)
+    inputICC:AssignedProfile|None=None
     warp:motion.Warp|None=None
     look:Look|None=None
     tone:Tone=Tone()
@@ -107,8 +107,6 @@ class State(Base):
     panelKey:str=''
     panel:str=Field(DEFAULT_PANEL,max_length=24000)
     master:str
-    dt:list[dict]=[]
-    xmp:str|None=None
     protection:dict|None=None
     custom:dict|None=None
 
@@ -138,7 +136,8 @@ class PortraitWidget(Base):
 
 def slider_axes(custom,plan):
     """Numeric channels shared by plan sliders, scenes and the layout designer."""
-    axes={'tone.'+k:([-5,5,.05] if k in ('ev','localEV') else [0 if k in ('fade','vignette') else -100,100,1]) for k in Tone.model_fields}
+    axes={'tone.localEV':[-5,5,.05],'tone.localSat':[-100,100,1]}
+    axes.update({'develop.'+k:v[2:5] for k,v in rt_profile.NUMERIC.items()})
     axes['mask.feather']=[0,200,1]
     for control in (plan or {}).get('controls',[]):
         axes['warp.'+control['id']]=[control[k] for k in ('min','max','step')]
@@ -181,11 +180,13 @@ def parse_panel(text,custom=None,plan=None):
             channel=next((c for c in (plan or {}).get('controls',[]) if k=='warp.'+c['id']),None)
             if channel:
                 for attr in ('label','unit'):b.setdefault(attr,channel[attr])
-            defaults=axes[k] if channel or node.tag=='Portrait' else (-100,100,1)
+            defaults=axes[k] if channel or node.tag=='Portrait' or k.startswith(('tone.','develop.')) else (-100,100,1)
             for attr,val in zip(('min','max','step'),defaults):
                 b[attr]=float(b.get(attr,val))
                 if not abs(b[attr])<=1.e6:raise ValueError('参数无效')
             if b['min']>=b['max'] or b['step']<=0:raise ValueError('数轴范围无效')
+            if k.startswith(('tone.','develop.')) and (b['min']<defaults[0] or b['max']>defaults[1]):
+                raise ValueError('高级调色滑杆超出范围')
             if node.tag=='Portrait':
                 b.setdefault('unit','')
                 if b['min']<defaults[0] or b['max']>defaults[1] or b['step']>b['max']-b['min']:
@@ -195,7 +196,20 @@ def parse_panel(text,custom=None,plan=None):
     return blocks
 def validate(s,d):
     obj=State.model_validate(s)
+    if obj.rt:
+        from .rawtherapee import recipe
+        if obj.rt.get('version')!=rt_profile.VERSION:raise ValueError('RT 版本不符')
+        if obj.rt.get('wide') and (not blob(obj.rt['wide']).is_file() or obj.master!=obj.rt['master']):
+            raise ValueError('显影底图缺失或与配方不匹配')
+        if obj.develop!=rt_profile.read(rt_profile.parse(recipe(obj.rt['recipe']))):
+            raise ValueError('显影参数与 PP3 不符')
+    if obj.inputICC:
+        if d.get('raw'):raise ValueError('指定输入配置仅适用于 RGB 文件')
+        if obj.inputICC.wide and not blob(obj.inputICC.wide).is_file():
+            raise ValueError('缺少输入色彩底图')
     if obj.custom is not None:
+        if obj.custom.get('colorSpace','srgb') not in ('srgb','linear-rec2020'):
+            raise ValueError('不支持的扩展色彩空间')
         if obj.custom.get('toneStage','before') not in ('before','after'):raise ValueError('无效的调色顺序')
         if 'panelHints' in obj.custom:
             obj.custom['panelHints']=PanelHints.model_validate(obj.custom['panelHints']).checked(obj.custom)
@@ -251,11 +265,15 @@ with db(True) as c:
     CREATE TABLE IF NOT EXISTS edit_unread(channel TEXT, doc TEXT, ticket TEXT, PRIMARY KEY(channel,doc));
     CREATE TABLE IF NOT EXISTS requests(doc TEXT, request TEXT, fingerprint TEXT, PRIMARY KEY(doc,request));
     """)
+def initial_state(meta,protection=None):
+    return State(master=meta['master'],protection=protection,rt=meta.get('rt'),
+                 develop=meta.get('develop',{})).model_dump()
+
 def add(meta):
     doc=meta['id']
     with db(True) as c:
         if not c.execute('SELECT id FROM docs WHERE id=?',(doc,)).fetchone():
-            state=State(master=meta['master'],xmp=meta.get('xmp')).model_dump()
+            state=initial_state(meta)
             head=c.execute('INSERT INTO revisions(doc,parent,at,author,title,state) VALUES(?,?,?,?,?,?)',
                 (doc,None,time.time(),'local','导入原片',dump(state))).lastrowid
             c.execute('INSERT INTO docs VALUES(?,?,?,0,?,0)',(doc,dump(meta),head,'[]'))
@@ -282,10 +300,14 @@ def get(doc,rev_id=None):
         row=c.execute('SELECT * FROM revisions WHERE doc=? AND id=?',(doc,head)).fetchone()
         if not row:raise ValueError('找不到编辑版本')
         state=json.loads(row['state'])
-        visual=hashlib.sha256(dump({k:v for k,v in state.items() if k not in ('panel','dt','xmp','panelKey')}).encode()).hexdigest()[:24]
+        visual=hashlib.sha256(dump({k:v for k,v in state.items() if k not in ('panel','panelKey')}).encode()).hexdigest()[:24]
         out=dict(visual=visual,meta=json.loads(r['metadata']),head=head,rev=r['rev'],paused=bool(r['paused']),
                     undo=bool(row['parent']),redo=r['redo']!='[]',state=state,ui=parse_panel(state['panel'],state['custom'],state.get('warp')))
         from .bridge import attach
+        from .color import describe
+        from .rt_preview import staged
+        out['rtPreview']=staged.available()
+        out['color']=describe(out)
         return attach(c,out)
 def history(doc):
     with db() as c:

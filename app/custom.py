@@ -93,9 +93,9 @@ class _Worker:
         else:
             shm = SharedMemory(create=True, size=img.nbytes)
         try:
-            frame = np.ndarray(img.shape, dtype=np.uint16, buffer=shm.buf)
+            frame = np.ndarray(img.shape, dtype=img.dtype, buffer=shm.buf)
             frame[:] = img
-            self._request(dict(memory=shm.name, shape=img.shape, params=params))
+            self._request(dict(memory=shm.name, shape=img.shape, dtype=img.dtype.name, params=params))
             # The next request can overwrite the mapping as soon as the slot is free.
             return frame.copy()
         finally:
@@ -170,9 +170,13 @@ class WorkerPool:
             return worker
 
     def render(self, img, op, document):
-        if img.dtype != np.uint16 or img.ndim != 3 or img.shape[2] != 3 or not img.size:
-            raise ValueError('扩展输入必须为 RGB16')
-        key = (document, PROJECT / 'operations' / (safe_id(op['hash']) + '.py'))
+        space = op.get('colorSpace','srgb')
+        if space not in ('srgb','linear-rec2020'):
+            raise ValueError('扩展颜色空间无效')
+        dtype = np.float32 if space=='linear-rec2020' else np.uint16
+        if img.dtype != dtype or img.ndim != 3 or img.shape[2] != 3 or not img.size:
+            raise ValueError('扩展输入必须为 RGB16' if dtype==np.uint16 else '扩展输入必须为线性 RGB Float32')
+        key = ((document,space), PROJECT / 'operations' / (safe_id(op['hash']) + '.py'))
         worker = self._acquire(key)
         success = False
         try:

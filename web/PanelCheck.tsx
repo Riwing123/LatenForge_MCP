@@ -20,8 +20,8 @@ export function PanelCheck({doc,change,receive,report}:{
  }
  return <div className="panelCheck">
    <div>
-     <label>{tr('整体调色')}
-       <select aria-label={tr('整体调色顺序')} value={stage} onChange={e=>change(e.currentTarget.value)}>
+     <label>{tr('蒙版调色')}
+       <select aria-label={tr('局部调色顺序')} value={stage} onChange={e=>change(e.currentTarget.value)}>
          <option value="before">{tr('算法前')}</option>
          <option value="after">{tr('算法后')}</option>
        </select>
@@ -32,7 +32,7 @@ export function PanelCheck({doc,change,receive,report}:{
    </div>
    <div aria-live="polite">
      {warning&&<small className="risk">{tr('试调时出现疑似直边色块。')}</small>}
-     {suggest&&<small>{tr('建议将整体调色放在算法后，保留算法的输入颜色。')}</small>}
+     {suggest&&<small>{tr('建议将蒙版调色放在算法后，保留算法的输入颜色。')}</small>}
      {!review&&!suggest&&stage==='before'&&sensitive&&<small>{tr('此算法依赖输入颜色或亮度，可先试调检查。')}</small>}
      {review?.status==='incomplete'&&<small>{tr('试调检查未完成。')}</small>}
      {review?.status==='ok'&&!suggest&&<small>{tr('小图试调未发现新增直边色块。')}</small>}

@@ -1,7 +1,7 @@
 // The Chinese text shown in the inspector is also the agent's source of truth.
 export const policyEn = `The agent decides when to use ImageGen within the requested edit. No separate request or confirmation is needed. Respect user constraints on authenticity, tools and scope. Inspect the current image via pc_view. Example coordinates are illustrative. A photo-specific algorithm can be the first choice.
 
-Consider patch.tone for exposure and color. Local exposure and saturation use a mask. Develop again only when the underlying base needs adjustment. Segmentation and strokes create masks. Landmarks locate features. Use pc_design with points or pc_field for geometry. For complex lighting or texture, use a custom algorithm via Studio.install and preserve existing edits.
+Use patch.develop for RawTherapee controls. Inspect pc_develop as needed. Local exposure and saturation use a mask. Segmentation and strokes create masks. Landmarks locate features. Use pc_design with points or pc_field for geometry. For complex lighting or texture, use a custom algorithm via Studio.install and preserve existing edits.
 
 Skip ImageGen when local methods reliably meet the goal. For blemishes, dust, scratches or wires, inspect a full-resolution crop, use small patch.heal strokes where texture continues, and split strokes at edges. Sample matching areas of the same photo or use a custom algorithm for complex textures. Preserve moles, freckles, pores and identity unless specifically targeted.
 
@@ -20,12 +20,12 @@ export const guideEn: Record<string,Guide>={
   'Targets must be located first. Large areas, eyelashes and repeating patterns may smear.',
   'Reduce the radius, sample matching texture in the same photo or write a custom algorithm.'
  ],
- darktable: [
-  'RAW white balance, exposure, highlights and existing development recipes.',
-  'Unchanged source and a module stack or stored XMP identifier.',
-  'A new 16-bit base under the existing adjustments, masks and layers.',
-  'Keep the canvas size and verify downstream edits. Excessive for a local blemish.',
-  'Check RAW channels with LibRaw or adjust patch.tone on the current base.'
+ RawTherapee: [
+  'Develop global color, exposure, detail and optics with the native engine.',
+  'Use patch.develop or a PP3 profile. Check pc_develop for ranges.',
+  'An ICC-tagged float master shared by the canvas, agent and export.',
+  'Review existing masks after changing lens geometry.',
+  'Inspect RAW channels or write a custom image algorithm as needed.'
  ],
  LibRaw: [
   'Check whether the sensor captured detail in bright areas.',
@@ -109,6 +109,6 @@ export const guideEn: Record<string,Guide>={
   'Compatible pixels, bit depth and compression options.',
   'TIFF data with verifiable dimensions and depth.',
   'Does not store editable studio recipes or Photoshop layers.',
-  'Export PSD for layers or XMP for a development recipe.'
+  'Export PSD for layers or PP3 for RawTherapee settings.'
  ]
 }

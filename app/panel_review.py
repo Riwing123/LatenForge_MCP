@@ -48,9 +48,9 @@ def hard_corner(base,trial):
     return any(hits[y,max(0,x-2):x+nx+3].any() for y,x in horizontal)
 
 def inspect(d):
-    from .pixels import render,keys
+    from .pixels import render
     s=d['state']
-    neutral={k:0 for k in keys[:9]}
+    neutral={}
     count=0
     flags=[]
     suggest=False
@@ -70,9 +70,8 @@ def inspect(d):
         # subsequent probes, with the worker's own timeout on each frame.
         start=time.monotonic()
         if s['custom'].get('toneStage','before')=='before':
-            current={k:s['tone'][k] for k in neutral if s['tone'][k]}
-            tests=[current] if current else []
-            tests.extend([{'ev':.35,'temp':18,'contrast':12},{'ev':-.35,'temp':-18,'contrast':12}])
+            mask=s['mask']
+            tests=[{'localEV':.35},{'localEV':-.35}] if mask['asset'] or mask['strokes'] or mask['invert'] else []
             for change in tests:
                 if not available():break
                 tone={**neutral,**change}

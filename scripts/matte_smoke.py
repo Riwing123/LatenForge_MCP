@@ -1,7 +1,7 @@
 """Test the local hair/subject alpha inference against a linked photo, in a QA folder."""
 from pathlib import Path
 import os,time
-os.environ['PHOTOCORE_PROJECT']=str(Path(__file__).resolve().parents[1]/'.runtime/Qa.pcore')
+os.environ['PHOTOCORE_PROJECT']=str(Path(__file__).resolve().parents[1]/'.runtime/Qa-RT.pcore')
 from app.media import *
 from app.vision import matte,mp_data
 from app.state import catalog

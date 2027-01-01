@@ -5,7 +5,7 @@ from playwright.sync_api import sync_playwright,expect
 from photocore import ROOT,Studio
 
 s=Studio(7927,thread='')
-assert Path(s.request('doctor')['project']).resolve()==ROOT/'.runtime/Qa.pcore'
+assert Path(s.request('doctor')['project']).resolve()==ROOT/'.runtime/Qa-RT.pcore'
 doc=s.docs()[0]['id']
 def read():return s.get(doc)
 def scene(name):return json.loads((ROOT/'examples/panels'/(name+'.json')).read_text(encoding='utf8'))
@@ -102,7 +102,7 @@ with sync_playwright() as pw:
         page.mouse.up();saved(d['rev']+1)
         page.locator('[data-scene="balance"]').wait_for()
         d=read()
-        assert d['state']['tone']['temp']>0 and d['state']['tone']['ev']>0
+        assert d['state']['develop']['saturation']>0 and d['state']['develop']['exposure']>0
         button('EN').click()
         expect(button('Color')).to_be_visible()
         page.reload();expect(button('Color')).to_be_visible()
@@ -130,7 +130,7 @@ with sync_playwright() as pw:
             page.locator('[data-scene="pad-0"]').wait_for()
             out=read()
             assert (out['head'],out['visual'],out['rev'])==(d['head'],d['visual'],d['rev'])
-            assert out['panelRev']==d['panelRev']+1 and out['state']['tone']['contrast']==23
+            assert out['panelRev']==d['panelRev']+1 and out['state']['develop']['contrast']==23
             print('PASS live panel_designer with simultaneous edit',flush=True)
             shot('live')
         for w,h in [(390,844),(768,960),(1280,720)]:
@@ -169,7 +169,7 @@ with sync_playwright() as pw:
         saved(before['rev']+1)
         after=bound.get(doc)
         assert after['rev']==before['rev']+1 and after['state']['points']==before['state']['points']
-        assert after['state']['tone']['ev']==.12
+        assert after['state']['develop']['exposure']==.12
         page.reload()
         expect(page.get_by_text('已绑定当前对话')).to_be_visible()
         print('PASS bound conversation, automatic QA claim, one commit and reconnect',flush=True)

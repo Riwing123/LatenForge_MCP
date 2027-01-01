@@ -1,0 +1,22 @@
+{
+  "exposure": ["Exposure","Compensation",-5,5,0.05,0,"曝光","Exposure","EV"],
+  "brightness": ["Exposure","Brightness",-100,100,1,0,"亮度","Brightness",""],
+  "contrast": ["Exposure","Contrast",-100,100,1,0,"对比度","Contrast",""],
+  "saturation": ["Exposure","Saturation",-100,100,1,0,"饱和度","Saturation",""],
+  "black": ["Exposure","Black",-16384,32768,1,0,"黑电平","Black",""],
+  "highlightCompression": ["Exposure","HighlightCompr",0,500,1,0,"高光压缩","Highlight compression",""],
+  "highlightThreshold": ["Exposure","HighlightComprThreshold",0,100,1,0,"高光阈值","Highlight threshold",""],
+  "highlights": ["Shadows & Highlights","Highlights",0,100,1,0,"压低高光","Highlights",""],
+  "shadows": ["Shadows & Highlights","Shadows",0,100,1,0,"提亮阴影","Shadows",""],
+  "radius": ["Shadows & Highlights","Radius",1,100,1,40,"调整半径","Radius",""],
+  "temperature": ["White Balance","Temperature",1500,60000,10,6504,"色温","Temperature","K"],
+  "green": ["White Balance","Green",0.02,10,0.001,1,"绿色增益","Green",""],
+  "vibrance": ["Vibrance","Pastels",-100,100,1,0,"自然饱和度","Pastels",""],
+  "saturated": ["Vibrance","Saturated",-100,100,1,0,"高饱和色","Saturated",""],
+  "sharpenAmount": ["Sharpening","Amount",0,1000,1,200,"锐化量","Sharpening",""],
+  "sharpenRadius": ["Sharpening","Radius",0.3,3,0.01,0.5,"锐化半径","Radius","px"],
+  "lumaNoise": ["Directional Pyramid Denoising","Luma",0,100,1,0,"亮度降噪","Luminance",""],
+  "chromaNoise": ["Directional Pyramid Denoising","Chroma",0,100,1,15,"色彩降噪","Chrominance",""],
+  "dehazeAmount": ["Dehaze","Strength",0,100,1,50,"去雾强度","Dehaze",""],
+  "defringeRadius": ["Defringing","Radius",0.5,5,0.1,2,"去边半径","Defringe radius","px"]
+}

@@ -4,7 +4,7 @@ from playwright.sync_api import expect, sync_playwright
 from photocore import ROOT, Studio
 
 s = Studio(7927, thread='')
-if Path(s.request('doctor')['project']).resolve() != ROOT / '.runtime/Qa.pcore':
+if Path(s.request('doctor')['project']).resolve() != ROOT / '.runtime/Qa-RT.pcore':
     raise RuntimeError('Portrait QA requires the isolated test studio')
 doc = s.docs()[0]['id']
 before = s.get(doc)

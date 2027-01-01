@@ -13,11 +13,11 @@
     {"x": 174, "y": 113},
     {
       "x": 66, "y": 63, "label": {"zh": "阴影", "en": "Shadows"},
-      "by": "tone.shadows", "sy": -0.5, "minY": -100, "maxY": 100, "stepY": 1
+      "by": "develop.shadows", "sy": -0.5, "minY": 0, "maxY": 100, "stepY": 1
     },
     {
       "x": 174, "y": 63, "label": {"zh": "高光", "en": "Highlights"},
-      "by": "tone.highlights", "sy": -0.5, "minY": -100, "maxY": 100, "stepY": 1
+      "by": "develop.highlights", "sy": -0.5, "minY": 0, "maxY": 100, "stepY": 1
     }
   ],
   "shapes": [

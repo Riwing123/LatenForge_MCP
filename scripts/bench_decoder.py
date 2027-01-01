@@ -1,7 +1,7 @@
 """Check repeated CUDA prompts, switching images and reloading cached features in the QA studio."""
 import os,time,statistics
 from photocore import ROOT
-os.environ['PHOTOCORE_PROJECT']=str(ROOT/'.runtime/Qa.pcore')
+os.environ['PHOTOCORE_PROJECT']=str(ROOT/'.runtime/Qa-RT.pcore')
 from app.state import catalog
 from app import vision,inference
 a,b=[d['master'] for d in catalog()[:2]]

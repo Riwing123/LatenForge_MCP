@@ -5,12 +5,13 @@ from photocore import ROOT, Studio
 
 def serve():
     import asyncio, sys, threading, uvicorn
-    from app.media import np,put
+    from app.media import np, PROJECT, import_master, tifffile
     from app.state import add
     from app import server
     for i in (1,2):
-        master=put(np.full((450,300,3),[10000,22000,i*18000],dtype=np.uint16))
-        add(dict(id=str(i)*20,name=f'QA-{i}.jpg',w=300,h=450,master=master,raw=False,info={}))
+        path=PROJECT/f'QA-{i}.tif'
+        tifffile.imwrite(path,np.full((450,300,3),[10000,22000,i*18000],dtype=np.uint16),photometric='rgb')
+        add(import_master(path))
     runner=uvicorn.Server(uvicorn.Config(server.app,host='127.0.0.1',port=server.PORT,log_level='warning',
                                         timeout_graceful_shutdown=2))
     def stop():

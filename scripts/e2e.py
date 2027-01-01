@@ -4,7 +4,7 @@ import json,time,sys,tempfile
 from playwright.sync_api import sync_playwright,expect
 from photocore import Studio,ROOT
 s=Studio(7927)
-assert Path(s.request('doctor')['project']).resolve()==ROOT/'.runtime/Qa.pcore'
+assert Path(s.request('doctor')['project']).resolve()==ROOT/'.runtime/Qa-RT.pcore'
 row=s.docs()[0];k=row['id'];at=lambda:s.get(k)
 if not s.catalog(q=row['name'])['items']:
     import shutil
@@ -46,8 +46,8 @@ with sync_playwright() as pw:
         p.locator('.contact button').filter(has_text=row['name']).click()
         p.locator('.library').wait_for(state='detached')
         saved()
-        slide('曝光',.45);assert at()['state']['tone']['ev']==.45
-        n=at()['rev'];p.keyboard.press('Control+z');saved(n+1);assert at()['state']['tone']['ev']==0
+        slide('曝光',.45);assert at()['state']['develop']['exposure']==.45
+        n=at()['rev'];p.keyboard.press('Control+z');saved(n+1);assert at()['state']['develop']['exposure']==0
         p.keyboard.press('Control+Shift+z');saved(n+2)
         slider=p.get_by_role('slider',name='曝光',exact=True).bounding_box()
         n=at()['rev']
@@ -109,9 +109,9 @@ with sync_playwright() as pw:
         p.get_by_text('试验追加').wait_for()
         p.wait_for_timeout(850)
         assert at()['state']['tone']['localSat']==16
-        edit('ui',mode='append',text='## 新工具'+chr(10)+'<Slider bind="tone.temp" label="新色温" />')
-        saved();slide('新色温',17)
-        assert at()['state']['tone']['temp']==17
+        edit('ui',mode='append',text='## 新工具'+chr(10)+'<Slider bind="develop.temperature" label="新色温" />')
+        saved();slide('新色温',5700)
+        assert at()['state']['develop']['temperature']==5700
         shot('panel')
         edit('reset');saved()
         hints=dict(sensitiveTo=['luminance'],controls={
@@ -180,7 +180,7 @@ with sync_playwright() as pw:
         n=at()['rev']
         step('LUT 库')
         expect(btn('test-red')).to_be_visible()
-        assert Path(p.get_by_label('本地目录',exact=True).input_value())==ROOT/'.runtime/Qa.pcore/luts'
+        assert Path(p.get_by_label('本地目录',exact=True).input_value())==ROOT/'.runtime/Qa-RT.pcore/luts'
         step('重命名 test-red')
         p.get_by_label('LUT 名称').fill('qa-red')
         step('保存名称')
@@ -204,7 +204,7 @@ with sync_playwright() as pw:
         expect(btn('qa-blue')).to_have_count(0)
         step('LUT 库')
         commit('移除 LUT')
-        assert at()['state']['look'] is None and at()['state']['tone']['contrast']==8
+        assert at()['state']['look'] is None and at()['state']['develop']['contrast']==8
         expect(p.locator('.lutControls .slider')).to_have_count(0)
         shot('color')
         step('历史');p.locator('.revision').first.wait_for()

@@ -19,14 +19,15 @@ def d():
     k=uuid.uuid4().hex
     # Known RGB ramp with odd dimensions, >256 levels.
     src=np.tile(np.arange(1025,dtype='uint16')[None,:,None]*63,(641,1,3))
-    a=put(src)
-    add(dict(id=k,master=a,raw=False,w=1025,h=641,name='test.jpg'))
+    path=sandbox/'test.tif'
+    if not path.exists():tifffile.imwrite(path,src,photometric='rgb')
+    add({**import_master(path),'id':k,'name':'test.jpg'})
     return get(k)
 def cmd(doc,op='edit',actor='agent',**kw):
     return apply(doc['meta']['id'],dict(op=op,base=doc['rev'],**kw),actor)
 def test_tile_exact(d):
     p=dict(x=500,y=277,dx=15,dy=-7,r=133)
-    d=cmd(d,patch=dict(tone=dict(ev=.2,contrast=2,vignette=12),points=[p]))
+    d=cmd(d,patch=dict(develop=dict(exposure=.2,contrast=2,shadows=12),points=[p]))
     img=render(d,0)
     assert np.array_equal(img[39:301,105:402],render(d,rect=(105,39,297,262)))
     assert not np.array_equal(img,render(d,0,source='original'))
@@ -41,24 +42,24 @@ def test_mask_lock(d):
     assert tuple(img[20,20])==(65535,0,0)
     with pytest.raises(Conflict):cmd(d,'unlock')
 def test_stale_pause(d):
-    modified=cmd(d,patch={'tone':{'ev':.7}},request='one')
-    assert cmd(d,patch={'tone':{'ev':.7}},request='one')['rev']==1
-    with pytest.raises(Conflict):cmd(d,patch={'tone':{'ev':.5}})
-    with pytest.raises(Conflict):cmd(d,patch={'tone':{'ev':.8}},request='one')
+    modified=cmd(d,patch={'develop':{'exposure':.7}},request='one')
+    assert cmd(d,patch={'develop':{'exposure':.7}},request='one')['rev']==1
+    with pytest.raises(Conflict):cmd(d,patch={'develop':{'exposure':.5}})
+    with pytest.raises(Conflict):cmd(d,patch={'develop':{'exposure':.8}},request='one')
     paused=cmd(modified,'pause','user')
-    with pytest.raises(Conflict):cmd(paused,patch={'tone':{'ev':.2}})
-    assert cmd(paused,'undo','user')['state']['tone']['ev']==0
+    with pytest.raises(Conflict):cmd(paused,patch={'develop':{'exposure':.2}})
+    assert cmd(paused,'undo','user')['state']['develop']['exposure']==0
 def test_branch(d):
-    d1=cmd(d,patch={'tone':{'sat':42}})
+    d1=cmd(d,patch={'develop':{'saturation':42}})
     back=cmd(d1,'undo');assert back['head']==d['head']
     forward=cmd(back,'redo');assert forward['head']==d1['head']
-    branch=cmd(cmd(forward,'undo'),patch={'tone':{'sat':-37}})
+    branch=cmd(cmd(forward,'undo'),patch={'develop':{'saturation':-37}})
     assert not branch['redo']
-    assert cmd(branch,'goto',target=d1['head'])['state']['tone']['sat']==42
+    assert cmd(branch,'goto',target=d1['head'])['state']['develop']['saturation']==42
 def test_stream(d):
-    d=cmd(d,patch={'tone':{'ev':.75}})
+    d=cmd(d,patch={'develop':{'exposure':.75}})
     d=cmd(d,'ui',mode='append',text='## 下颌\n<PointEditor />')
-    assert d['ui'][-1]['type']=='PointEditor' and d['state']['tone']['ev']==.75
+    assert d['ui'][-1]['type']=='PointEditor' and d['state']['develop']['exposure']==.75
     with pytest.raises(ValueError):cmd(d,'ui',text='<script />')
     with pytest.raises(ValueError):cmd(d,'ui',text='<Slider bind="bogus" />')
 
@@ -66,7 +67,7 @@ def test_legacy_portrait_layout(d):
     first=cmd(d,'ui',text='<Portrait />')
     assert first['ui']==[{'type':'Portrait'}]
     face='<Portrait category="face" label="修脸" />'
-    mixed=cmd(first,'ui',mode='append',text=face+'\n<Slider bind="tone.ev" />')
+    mixed=cmd(first,'ui',mode='append',text=face+'\n<Slider bind="develop.exposure" />')
     assert mixed['ui'][1]==dict(type='Portrait',category='face',label='修脸')
     skin='<Portrait category="skin" section="肤质" />'
     updated=cmd(mixed,'ui',mode='patch',old=face,text=skin,panelRev=mixed['panelRev'])
@@ -84,10 +85,10 @@ def test_portrait_widget_limits():
     with pytest.raises(ValueError):parse_panel(full+'\n<Portrait />')
     for attrs in ('category="jaw"','category=""','section="嘴型"','category="skin" section="脸型"',
                   'category="face" section=""','bind=""','min="2"','unit="%"','onClick="run"',
-                  'bind="warp.missing"','bind="custom.none"','bind="tone.ev" min="-6"',
-                  'bind="mask.feather" step="0"','bind="tone.contrast" max="NaN"'):
+                  'bind="warp.missing"','bind="custom.none"','bind="develop.exposure" min="-6"',
+                  'bind="mask.feather" step="0"','bind="develop.contrast" max="NaN"'):
         with pytest.raises(ValueError):parse_panel(f'<Portrait {attrs} />')
-    with pytest.raises(ValueError):parse_panel('<Slider category="skin" bind="tone.ev" />')
+    with pytest.raises(ValueError):parse_panel('<Slider category="skin" bind="develop.exposure" />')
 
 def test_export(d):
     p=export(d,'tif')['path']; data=tifffile.imread(p)
@@ -123,6 +124,25 @@ def test_custom_sdk_preview_history_export_and_shutdown(d, tmp_path, monkeypatch
         assert get(doc)['head'] == first['head']
         saved = sdk.edit(doc, first['rev'], patch={'params':{'lift':20}})
         assert np.array_equal(render(saved, 0), expected)
+        # A Codex algorithm stays live across a joint panel + PP3 edit and undo.
+        controls='<Slider bind="develop.exposure" />\n<Slider bind="custom.lift" />'
+        combo={'develop':{'exposure':.65,'shadows':10},'params':{'lift':16},'panel':controls}
+        check=sdk.pixels(doc,[8,13,97,41],patch=combo)
+        assert sdk.develop(doc)['settings']['exposure']==0
+        combined=sdk.edit(doc,saved['rev'],patch=combo)
+        assert combined['state']['custom']['params']['lift']==16
+        assert combined['state']['panel']==controls
+        info=sdk.develop(doc,full=True)
+        assert info['settings']['exposure']==.65 and 'Compensation=0.65' in info['pp3']
+        assert 'demosaic' not in info['choices']
+        reference=curve(render(combined,0,source='base'), dict(params,lift=16))
+        assert np.array_equal(reference,render(combined,0))
+        assert np.array_equal(check,reference[13:54,8:105])
+        assert np.array_equal(sdk.pixels(doc,[8,13,97,41],source='standard'),original[13:54,8:105])
+        exported=sdk.export(doc,'pp3',head=combined['head'])
+        assert Path(exported['path']).read_bytes()==info['pp3'].encode()
+        saved=sdk.edit(doc,combined['rev'],'undo')
+        assert np.array_equal(render(saved,0),expected)
         assert request('doctor')['custom']['starts'] == 1
         alternate = tmp_path/'alternate.py'
         alternate.write_text('def render(image, params): return 65535 - image')
@@ -152,7 +172,7 @@ def test_psd_layers_masks_and_composite(d,depth,layered):
     layers[0].update(mode='multiply',enabled=False)
     d=cmd(d,patch=dict(layers=layers))
     d=cmd(d,'fill',color='#1177dd',title='蓝色画笔',opacity=.4)
-    d=cmd(d,patch={'tone':{'ev':.3}})
+    d=cmd(d,patch={'develop':{'exposure':.3}})
     opts=dict(depth=depth,layers=layered,includeOriginal=layered,ppi=240)
     before=set(EXPORT.iterdir())
     image,mime,estimate=proof(d,'psd',opts)
@@ -182,7 +202,9 @@ def test_psd_layers_masks_and_composite(d,depth,layered):
     offset=start+4+count
     assert buf[offset:offset+2]==b'\x00\x00'
     merged=np.frombuffer(buf,offset=offset+2,dtype='u1' if depth==8 else '>u2').reshape(3,641,1025)
-    assert np.array_equal(merged.transpose(1,2,0),render(d,0)>>(16-depth))
+    full=render(d,0)
+    expected=(full.astype('u4')+128)//257 if depth==8 else full
+    assert np.array_equal(merged.transpose(1,2,0),expected)
 
 def test_export_settings_and_rename(d):
     from PIL import Image
@@ -223,7 +245,7 @@ def test_export_api_rejects_paths_and_invalid_sizes(d):
         r=client.post('/api/export-preview/'+doc,json=dict(body,options={'width':100}))
         assert r.status_code==200 and int(r.headers['x-estimated-bytes'])>0
         assert set(EXPORT.iterdir())==files
-        newer=cmd(d,patch={'tone':{'ev':1}})
+        newer=cmd(d,patch={'develop':{'exposure':1}})
         r=client.post('/api/export/'+doc,json=body).json()
         assert r['head']==d['head'] and get(doc)['head']==newer['head']
         assert r['name'].endswith('.psd')
@@ -234,14 +256,11 @@ def test_brush(d):
     mask=render(d,0,source='mask')
     assert mask[20,20]==65535 and mask[20,40]==0
 def test_real_tile():
-    p=ROOT/'.runtime/meta2.json'
-    if not p.exists():pytest.skip('no local fixtures')
-    meta=json.loads(p.read_text())
-    src=ROOT/'data/Studio.pcore/objects'/(meta['master']+'.npy')
-    if not src.exists():pytest.skip('not seeded')
-    os.link(src,blob(meta['master']))
+    p=ROOT/'.runtime/rt-scratch/test.arw'
+    if not p.is_file():pytest.skip('set up the optional RT sample first')
+    meta=import_master(p)
     d=get(add(meta))
-    d=cmd(d,patch=dict(tone=dict(ev=.23),points=[dict(x=2400,y=3700,dx=12,dy=4,r=170)]))
+    d=cmd(d,patch=dict(tone=dict(localEV=.23),mask=dict(invert=True),points=[dict(x=2400,y=3700,dx=12,dy=4,r=170)]))
     small=render(d,rect=[2100,3400,640,640])
     full=render(d,0)
     assert np.array_equal(small,full[3400:4040,2100:2740])
@@ -377,7 +396,7 @@ def test_heal_stack_and_protection(d):
     assert np.array_equal(render(second,rect=(68,44,4,2)),out[44:46,68:72])
     assert np.array_equal(render(second,rect=(68,44,4,2),source='diff'),render(second,0,source='diff')[44:46,68:72])
     protected=cmd(second,'protect')
-    trial=clean_preview(protected,dict(tone=dict(ev=1),heal=dict(spots=[[65,45,5]])))
+    trial=clean_preview(protected,dict(develop=dict(exposure=1),heal=dict(spots=[[65,45,5]])))
     assert np.array_equal(render(trial,0)[45,65],out[45,65])
 
 @pytest.mark.parametrize('heal',[{},dict(spots=[[1,1,0]]),dict(spots=[[0,0,97]]),
@@ -462,7 +481,7 @@ def test_catalog_removal_and_recoverable_filmstrip(tmp_path):
     assert len(keys)==3
     docs=[library.select(k) for k in keys]
     ids=[d['meta']['id'] for d in docs]
-    edited=cmd(docs[0],patch={'tone':{'ev':.6}})
+    edited=cmd(docs[0],patch={'develop':{'exposure':.6}})
     before=history(ids[0])
     with TestClient(server.app,base_url=server.live.url,headers={'X-PC':'1'}) as client:
         client.cookies.set('pc'+str(server.PORT),server.COOKIE)
@@ -481,7 +500,7 @@ def test_catalog_removal_and_recoverable_filmstrip(tmp_path):
         add(docs[1]['meta'])
         assert not closed()
     assert history(ids[0])==before and get(ids[0])['head']==edited['head']
-    assert get(ids[0])['state']['tone']['ev']==.6
+    assert get(ids[0])['state']['develop']['exposure']==.6
     assert all(p.read_bytes()==v for p,v in originals.items())
 
 def test_storage_cleanup_only_recognized_cache(tmp_path,monkeypatch):
@@ -656,7 +675,7 @@ def test_compute_match(d,monkeypatch):
     from app import compute
     d=cmd(d,'design',plan=proposal())
     d=cmd(d,'film',kind='negative')
-    d=cmd(d,patch={'tone':dict(ev=.2,contrast=3,localEV=.07),'mask':{'invert':True}})
+    d=cmd(d,patch={'develop':dict(exposure=.2,contrast=3),'tone':dict(localEV=.07),'mask':{'invert':True}})
     d=cmd(d,'fill',color='#fedcab',opacity=.31)
     monkeypatch.setenv('PHOTOCORE_DEVICE','cpu')
     expected=render(d,0)
@@ -855,7 +874,8 @@ def test_preference_index_validation(empty_preferences):
 def test_local_inventory_is_passive_and_reports_each_model(tmp_path,monkeypatch):
     from app import prompts,local_tools as tools
     monkeypatch.setattr(tools.vision,'MODELS',tmp_path)
-    monkeypatch.setattr(tools.darktable,'EXE',tmp_path/'missing.exe')
+    monkeypatch.setattr(tools.rawtherapee,'CLI',tmp_path/'rawtherapee-cli.exe')
+    monkeypatch.setattr(tools.icc,'runtime_status',lambda:dict(loaded=False,missing=['liblcms2-2.dll']))
     monkeypatch.setattr(tools,'find_spec',lambda name:True)
     monkeypatch.setattr(tools.inference,'status',lambda:dict(requested='cpu',sessions={}))
     monkeypatch.setattr(tools.inference,'runtime',lambda:pytest.fail('Do not start inference'))
@@ -868,7 +888,7 @@ def test_local_inventory_is_passive_and_reports_each_model(tmp_path,monkeypatch)
     assert inventory['MediaPipe · 人脸关键点']['missing']==['face.task']
     assert inventory['HQ-SAM']['missing']==['decoder.onnx']
     assert inventory['ViTMatte']['status']=='installed'
-    assert inventory['darktable']['status']=='missing'
+    assert inventory['RawTherapee']['status']=='missing'
     assert all(t['url'].startswith('https://github.com/') and t['purpose'] for t in inventory.values())
     assert all(t['call'] for t in inventory.values() if t['group']!='support')
     assert {'ONNX Runtime','PyOpenCL','aggdraw','Pillow','tifffile'} <= set(inventory)
@@ -878,6 +898,13 @@ def test_local_inventory_is_passive_and_reports_each_model(tmp_path,monkeypatch)
     for name,guide in available.items():
         assert set(guide)=={'purpose','when','input','output','avoid','fallback','call'}
         assert guide=={k:inventory[name][k] for k in guide}
+    assert inventory['Little CMS 2']['status']=='missing'
+    assert 'rawtherapee-cli.exe' in inventory['RawTherapee']['missing']
+    (tmp_path/'rawtherapee-cli.exe').write_bytes(b'example')
+    monkeypatch.setattr(tools.icc,'runtime_status',lambda:dict(loaded=True,missing=[]))
+    managed=prompts.current()['tools']
+    assert 'pc_sample' in managed['Little CMS 2']['call']
+    assert 'patch.develop' in managed['RawTherapee']['call']
     assert 'heal' in available['OpenCV · 局部修复']['call']
     assert 'refine' in available['OpenCV · 引导滤波']['call']
     (tmp_path/'face.task').write_bytes(b'example')
@@ -989,8 +1016,8 @@ def test_panel_guidance_and_compact_defaults(d):
     assert draft['sliders']==['custom.focus','custom.color']
     assert designer.quick_layout(dict(desc,brief='make a diagram')) is None
     assert designer.quick_layout(dict(desc,brief='粉度 + 范围，曝光'))==dict(
-        pads=[dict(x='custom.color',y='custom.focus')],sliders=['tone.ev'])
-    assert designer.quick_layout(dict(desc,brief='色温＋曝光, Contrast'))['sliders']==['tone.contrast']
+        pads=[dict(x='custom.color',y='custom.focus')],sliders=['develop.exposure'])
+    assert designer.quick_layout(dict(desc,brief='色温＋曝光, Contrast'))['sliders']==['develop.contrast']
     for text in ('未知 + 粉度','粉度 + 粉度','色温 + 曝光，画一条曲线','曝光,'):
         assert designer.quick_layout(dict(desc,brief=text)) is None
     assert designer.quick_layout(dict(desc,brief='粉度 + 曝光',labels={'custom.focus':'粉度','custom.color':'粉度'})) is None
@@ -1009,12 +1036,13 @@ def test_visual_panel_review_and_reversible_tone_order(d,monkeypatch):
     from app import pixels,panel_review
     def detector(img,op,document):
         h,w=img.shape[:2]
-        # A color-dependent matte accidentally paints a hard-edged rectangle.
-        if np.max(np.abs(img[:,:,0].astype(int)-img[:,:,2]))>1000:
+        # A luminance-dependent matte accidentally paints a hard-edged rectangle.
+        if img.mean()>34000:
             img[h//4:h*3//4,w//4:w*3//4]=[65000,3000,9000]
         return img
     monkeypatch.setattr(pixels,'execute_custom',detector)
-    expected=render(clean_preview(d,dict(tone=dict(temp=-24,contrast=17,ev=.1))),0)
+    d=cmd(d,patch={'mask':{'invert':True}})
+    expected=render(clean_preview(d,dict(tone=dict(localEV=.35))),0)
     d=guided_panel(d)
     key=d['meta']['id']
     report=panel_review.review(d)
@@ -1022,7 +1050,7 @@ def test_visual_panel_review_and_reversible_tone_order(d,monkeypatch):
     assert get(key)['rev']==d['rev'] and get(key)['panelRev']==d['panelRev']
     assert designer.describe(get(key),intent(d))['algorithm']['trial']==report
     assert panel_review.review(get(key)) is report
-    d=cmd(d,patch=dict(tone=dict(temp=-24,contrast=17,ev=.1)))
+    d=cmd(d,patch=dict(tone=dict(localEV=.35)))
     assert d['panelReview'] is None and not np.array_equal(render(d,0),expected)
     job,_=bridge.enqueue(intent(d))
     lease=bridge.claim('panel',job['id'])
@@ -1105,7 +1133,7 @@ def test_portrait_selection_round_trip(d):
     assert not bridge.claim(key=key,thread=a)
     assert job['portrait']==expected and not job['preset']
     assert get(doc)['rev']==d['rev'] and get(doc)['state']==d['state']
-    cmd(d,event=dict(job,receipt='ok'),patch={'tone':{'ev':.1}})
+    cmd(d,event=dict(job,receipt='ok'),patch={'develop':{'exposure':.1}})
     receipt=bridge.recent(doc,a)[0]
     assert receipt['status']=='done' and receipt['receipt']=='ok' and receipt['portrait']==expected
     assert bridge.enqueue(data,a)==(receipt,False) and not bridge.recent(doc,b)
@@ -1204,7 +1232,7 @@ def test_panel_submit_is_scoped_and_commits_once(tmp_path,monkeypatch,selection)
         native=dict(base=d['rev'],op='preset',kind='soft')
         assert post('change/'+doc,native,left).status_code==400
         assert post('change/'+doc,dict(native,event=ticket),agent(a)).status_code==400
-        change=dict(base=d['rev'],op='edit',patch={'tone':{'ev':.15}},event=ticket)
+        change=dict(base=d['rev'],op='edit',patch={'develop':{'exposure':.15}},event=ticket)
         assert post('change/'+doc,change,agent(a)).json()['rev']==d['rev']+1
         assert post('change/'+doc,change,agent(a)).status_code==409
         receipt=client.get('/api/bridge/recent/'+doc,headers=left).json()[0]
@@ -1245,7 +1273,7 @@ def test_parallel_chat_dispatch_and_background_completion(d,monkeypatch):
             for thread,photo in chats.items():
                 assert [i['doc'] for i in bridge.overview(thread)['items']]==[photo['meta']['id']]
                 assert bridge.overview(thread)['items'][0]['status']=='running'
-                cmd(photo,event=jobs[thread],patch={'tone':{'ev':.2}})
+                cmd(photo,event=jobs[thread],patch={'develop':{'exposure':.2}})
                 assert bridge.overview(thread)['items'][0]['unread']
         finally:
             release.set()
@@ -1261,7 +1289,7 @@ def test_competing_chats_only_one_photo_commit_and_unread(d):
     ready=Barrier(2)
     def race(thread):
         ready.wait(timeout=5)
-        try:cmd(d,event=jobs[thread],patch={'tone':{'ev':.2}})
+        try:cmd(d,event=jobs[thread],patch={'develop':{'exposure':.2}})
         except Conflict:return False
         return True
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -1276,7 +1304,7 @@ def test_competing_chats_only_one_photo_commit_and_unread(d):
     assert bridge.overview(winner)['items'][0]['id']==old
     current=get(doc)
     new=start(winner,current)
-    cmd(current,event=new,patch={'tone':{'ev':.3}})
+    cmd(current,event=new,patch={'develop':{'exposure':.3}})
     assert bridge.seen(old,winner) is None
     assert bridge.overview(winner)['items'][0]['id']==new['id']
     assert bridge.seen(new['id'],winner)==doc
@@ -1291,7 +1319,7 @@ def test_only_successful_edit_commits_create_notices(d):
         assert not bridge.overview(thread)['items']
     item,_=bridge.enqueue(intent(d,'edit'),thread)
     job=bridge.claim('edit',item['id'],thread=thread)
-    with pytest.raises(ValueError):cmd(d,event=job,patch={'tone':{'ev':200}})
+    with pytest.raises(ValueError):cmd(d,event=job,patch={'develop':{'exposure':200}})
     assert bridge.overview(thread)['items'][0]['status']=='running'
     assert not bridge.overview(thread)['items'][0]['unread']
     with db(True) as c:c.execute('UPDATE inbox SET expires=0 WHERE id=?',(item['id'],))
@@ -1310,7 +1338,7 @@ def test_bound_edit_cancellation_stale_and_timeout(d):
     assert bridge.dispatch_status(key)['receipt']=='codex_timeout'
     assert not bridge.claim('edit',key,thread=thread)
     key=queued()
-    cmd(d,patch={'tone':{'ev':.3}})
+    cmd(d,patch={'develop':{'exposure':.3}})
     assert not bridge.claim('edit',key,thread=thread)
     assert bridge.dispatch_status(key)['status']=='superseded'
 
@@ -1321,13 +1349,13 @@ def test_isolated_panel_turn(d):
     assert bridge.claim('panel',job['id']) is None
     desc=designer.describe(d,lease)
     assert all(k not in json.dumps(desc) for k in [key,d['state']['master'],lease['lease'],'test.jpg'])
-    panel=designer.compile_panel(d,dict(pads=[dict(x='tone.temp',y='tone.ev',label=dict(zh='光',en='Light'))],sliders=['tone.sat'],overlay=False))
-    latest=cmd(d,patch={'tone':{'ev':.75}})
+    panel=designer.compile_panel(d,dict(pads=[dict(x='develop.temperature',y='develop.exposure',label=dict(zh='光',en='Light'))],sliders=['develop.saturation'],overlay=False))
+    latest=cmd(d,patch={'develop':{'exposure':.75}})
     assert bridge.finish(job['id'],lease['lease'],panel=panel)['status']=='done'
     saved=get(key)
     assert saved['rev']==latest['rev'] and saved['visual']==latest['visual']
-    assert len(history(key))==2 and saved['scenes'][0]['nodes'][2]['by']=='tone.ev'
-    assert saved['ui'][0]['bind']=='tone.sat'
+    assert len(history(key))==2 and saved['scenes'][0]['nodes'][2]['by']=='develop.exposure'
+    assert saved['ui'][0]['bind']=='develop.saturation'
     assert 'lease' not in bridge.recent(key)[0]
     with pytest.raises(Conflict):bridge.finish(job['id'],lease['lease'],panel=panel)
 
@@ -1342,7 +1370,7 @@ def test_portrait_designer(d):
     saved=get(d['meta']['id'])
     assert saved['ui']==[dict(type='Portrait',**target,min=-1,max=1,step=.01,unit='')] and not saved['scenes']
     assert saved['rev']==d['rev'] and saved['visual']==d['visual']
-    mixed=designer.compile_panel(d,dict(portraits=[target],sliders=['tone.ev'],widgets=['CompareView']))
+    mixed=designer.compile_panel(d,dict(portraits=[target],sliders=['develop.exposure'],widgets=['CompareView']))
     assert [b['type'] for b in parse_panel(mixed['text'],plan=d['state']['warp'])]==['Portrait','Slider','CompareView']
     assert designer.compile_panel(d,dict(widgets=['WarpEditor']))['text']=='<WarpEditor />'
     for invalid in ([],[{}],[target]*17,[{'section':'眼睛'}],[{'category':'face','section':'肤质'}],
@@ -1350,8 +1378,8 @@ def test_portrait_designer(d):
         with pytest.raises(ValueError):designer.compile_panel(d,dict(portraits=invalid))
 
 def test_designer_live_sliders_only(d):
-    single=designer.compile_panel(d,dict(sliders=['tone.ev']))
-    assert parse_panel(single['text'])==[dict(type='Slider',bind='tone.ev',min=-5,max=5,step=.05)]
+    single=designer.compile_panel(d,dict(sliders=['develop.exposure']))
+    assert parse_panel(single['text'])==[dict(type='Slider',bind='develop.exposure',min=-5,max=5,step=.05)]
     custom={'params':{'lift':.3}}
     d['state']['custom']=custom
     d['ui']=parse_panel('<Slider bind="custom.lift" label="提拉" min="0" max="1" step=".02" />',custom)
@@ -1378,7 +1406,7 @@ def test_canvas_constraints(d):
     scene=json.loads((ROOT/'examples/panels/tone.json').read_text(encoding='utf8'))
     checked=bridge.validate_scenes(d,[scene])
     assert checked[0]['nodes'][-1]['stepY']==.05
-    for attack in [{'bx':'__proto__.x'},{'sx':0},{'bx':'layers.1.opacity'},{'by':'tone.temp'},{'minY':-900},{'sx':float('nan')},{'html':'<b>'}]:
+    for attack in [{'bx':'__proto__.x'},{'sx':0},{'bx':'layers.1.opacity'},{'by':'develop.temperature'},{'minY':-900},{'sx':float('nan')},{'html':'<b>'}]:
         copy=json.loads(json.dumps(scene))
         copy['nodes'][-1].update(attack)
         with pytest.raises(ValueError):bridge.validate_scenes(d,[copy])
@@ -1393,15 +1421,15 @@ def test_edit_lease(d):
     lease=bridge.claim('edit',a['id'])
     assert bridge.finish(a['id'],lease['lease'],'renew')['status']=='running'
     with pytest.raises(Conflict):bridge.finish(a['id'],'bad')
-    operation=dict(event=lease,patch={'tone':{'ev':1.5}})
+    operation=dict(event=lease,patch={'develop':{'exposure':1.5}})
     bridge.finish(a['id'],status='cancelled',cancel_thread='')
     with pytest.raises(Conflict):cmd(d,**operation)
     assert get(item['doc'])['rev']==d['rev']
     new,_=bridge.enqueue(intent(d,'edit'))
     lease=bridge.claim('edit',new['id'])
-    with pytest.raises(ValueError):cmd(d,event=lease,patch={'tone':{'ev':200}})
+    with pytest.raises(ValueError):cmd(d,event=lease,patch={'develop':{'exposure':200}})
     assert bridge.recent(item['doc'])[0]['status']=='running'
-    edited=cmd(d,event=lease,patch={'tone':{'ev':1}})
+    edited=cmd(d,event=lease,patch={'develop':{'exposure':1}})
     assert edited['rev']==d['rev']+1
     assert bridge.recent(item['doc'])[0]['status']=='done'
 
@@ -1414,3 +1442,52 @@ def test_lease_recovery_and_pause(d):
     cmd(d,'pause',actor='user')
     assert bridge.finish(a['id'],second['lease'],panel={'text':'## Paused'})['status']=='superseded'
     assert get(a['doc'])['panelRev']==0
+
+
+def test_rt_recipe_replay_and_validation(d,monkeypatch):
+    import app.rawtherapee as rt
+    opts={'exposure':.7,'contrast':5,'vibrance':12,'highlights':10,'sharpenAmount':80}
+    trial=clean_preview(d,{'develop':opts})
+    assert trial['state']['rt']['icc']=='RTv4_Rec2020'
+    assert np.array_equal(render(trial,0),array(trial['state']['master']))
+    assert array(trial['state']['rt']['wide']).dtype==np.float32
+    def miss(*args):raise AssertionError('Unexpected CLI cache miss')
+    monkeypatch.setattr(rt,'run_cli',miss)
+    first=cmd(d,'develop',settings=opts)
+    assert first['state']==trial['state']
+    recipe=rt.recipe(first['state']['rt']['recipe']).decode()
+    replay=cmd(first,patch={'develop':{'pp3':recipe}})
+    assert replay['state']['rt']['profile']=='imported'
+    assert np.array_equal(render(first,0),render(replay,0))
+    for patch in ({'develop':{'pp3':'[Crop]\nEnabled=true'}},{'tone':{'ev':1}},{'rt':{}},
+                  {'master':d['state']['master']},{'grade':{}},{'develop':{'demosaic':'amaze'}}):
+        with pytest.raises(ValueError):cmd(replay,patch=patch)
+    assert get(d['meta']['id'])['head']==replay['head']
+    tampered=deepcopy(first['state'])
+    tampered['develop']['exposure']=1.1
+    with pytest.raises(ValueError):validate(tampered,d['meta'])
+
+
+def test_rt_failure_does_not_commit(d,monkeypatch,tmp_path):
+    import app.rawtherapee as rt
+    monkeypatch.setattr(rt,'CLI',tmp_path/'missing.exe')
+    with pytest.raises(ValueError,match='RawTherapee'):cmd(d,patch={'develop':{'exposure':.918}})
+    original=Path(d['meta']['path'])
+    changed=tmp_path/'changed.tif'
+    changed.write_bytes(b'changed')
+    with pytest.raises(ValueError,match='指纹'):
+        rt.develop({**d['meta'],'path':str(changed)},d['state'],{'exposure':.918})
+    assert get(d['meta']['id'])['head']==d['head'] and filehash(original)==d['meta']['hash']
+
+
+def test_reference_sources_have_no_local_edits(d):
+    from app.server import develop_info
+    new=cmd(d,patch={'develop':{'exposure':.3},'mask':{'invert':True},'tone':{'localEV':1}})
+    info=develop_info(d['meta']['id'],True)
+    assert info['settings']==new['state']['develop']
+    assert info['numeric']['exposure']['unit']=='EV'
+    assert info['profile']=='neutral' and 'pp3' in info
+    for src in ('standard','neutral','unclipped'):
+        clean={**new,'state':State(**rawtherapee.reference_state(new,src)).model_dump()}
+        assert np.array_equal(render(clean,0),render(d,0))
+    assert get(d['meta']['id'])['head']==new['head']

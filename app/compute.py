@@ -34,11 +34,10 @@ class Renderer:
         self.output=None
         self.mask_kernels=None
         path=ROOT/'native'
-        source='#define PC_GLOBAL __global\n#pragma OPENCL FP_CONTRACT OFF\n'+(path/'motion.h').read_text()+'\n'+(path/'render.cl').read_text()
-        cache=ROOT/'.runtime/cl-cache';cache.mkdir(exist_ok=True)
+        source='#define PC_GLOBAL __global\n#pragma OPENCL FP_CONTRACT OFF\n'+(path/'motion.h').read_text()+'\n'+(path/'local.h').read_text(encoding='utf8')+'\n'+(path/'render.cl').read_text()
+        cache=ROOT/'.runtime/cl-cache';cache.mkdir(parents=True,exist_ok=True)
         program=cl.Program(self.ctx,source).build(options=['-cl-std=CL1.2'],cache_dir=str(cache))
-        self.render=cl.Kernel(program,'render16')
-        self.blend=cl.Kernel(program,'blend16')
+        self.render=cl.Kernel(program,'renderLocal')
         _status.update(backend='OpenCL',device=device.name.strip(),vramMiB=device.global_mem_size//1024**2)
     def feather(self,src,radius,invert):
         cl=self.cl
@@ -65,6 +64,8 @@ class Renderer:
         cl=self.cl
         return cl.Buffer(self.ctx,cl.mem_flags.READ_ONLY|cl.mem_flags.COPY_HOST_PTR,hostbuf=np.ascontiguousarray(arr))
     def resident(self,key,a):
+        # A large one-off export should not flush all interactive previews.
+        if a.nbytes>self.limit:return self.read(a)
         if key in self.cache:
             self.cache.move_to_end(key)
             _status['cacheHits']+=1
@@ -72,30 +73,23 @@ class Renderer:
         while self.cache and self.total+a.nbytes>self.limit:
             self.total-=self.cache.popitem(last=False)[1].size
         buf=self.read(a)
-        if a.nbytes<=self.limit:
-            self.cache[key]=buf
-            self.total+=a.nbytes
+        self.cache[key]=buf
+        self.total+=a.nbytes
         _status['cachedMiB']=round(self.total/1024**2,1)
         return buf
-    def run(self,master,src,roi,args,packed,base,moving,gate,field,extent,mask,lut,amount,out,layers):
+    def run(self,master,src,roi,ev,sat,packed,base,moving,gate,field,extent,mask,out):
         cl=self.cl
         h,w=src.shape[:2]
         x,y,tw,th=roi
-        needed=src.nbytes*(2+(2 if layers else 0))+sum(z.nbytes for z in (gate,field,mask) if z is not None)+(0 if lut is None else lut.nbytes)
+        needed=sum(z.nbytes for z in (src,out,packed,gate,field,mask) if z is not None)
         if needed>self.safety:return False
         start=time.perf_counter()
-        source=self.resident((master,h,w),src)
-        if self.output is None or self.output.size<out.nbytes:self.output=cl.Buffer(self.ctx,cl.mem_flags.READ_WRITE,out.nbytes)
-        params=np.array([*args,math.exp2(float(args[0])/2.2),math.exp2(float(args[9])/2.2)-1],dtype=np.float32)
-        ints=np.int32
-        self.render(self.queue,(tw,th),None,source,ints(w),ints(h),ints(x),ints(y),ints(tw),self.read(params),
-                    self.read(packed),ints(base),ints(moving),ints(len(packed)),self.read(gate),self.read(field),*map(ints,extent),self.read(mask),
-                    self.read(lut),ints(0 if lut is None else len(lut)),np.float32(amount),self.output)
-        if layers:
-            for over,alpha,opacity,blend in layers():
-                self.blend(self.queue,(tw*th,),None,self.output,self.read(over),self.read(alpha),np.float32(opacity),ints(blend))
-                # Release per-layer buffers before queuing the next full image.
-                if out.nbytes>32*1024**2:self.queue.finish()
+        source=self.resident((master,h,w,src.dtype.str),src)
+        if self.output is None or self.output.size<out.nbytes:
+            self.output=cl.Buffer(self.ctx,cl.mem_flags.READ_WRITE,out.nbytes)
+        self.render(self.queue,(tw,th),None,source,*map(np.int32,(w,h,x,y,tw)),np.float32(ev),np.float32(sat),
+                    self.read(packed),*map(np.int32,(base,moving,len(packed))),self.read(gate),
+                    self.read(field),*map(np.int32,extent),self.read(mask),self.output)
         cl.enqueue_copy(self.queue,out,self.output,is_blocking=True)
         _status.update(lastMs=round((time.perf_counter()-start)*1000,2),frames=_status['frames']+1)
         return True

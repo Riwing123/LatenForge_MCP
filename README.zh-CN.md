@@ -13,7 +13,7 @@
   <p>
     <a href="LICENSE"><img src="docs/badges/license.svg" alt="License · MIT"></a>
     <a href="docs/bridge.md"><img src="docs/badges/codex.svg" alt="Codex · MCP"></a>
-    <a href="app/darktable.py"><img src="docs/badges/raw.svg" alt="RAW · darktable + LibRaw"></a>
+    <a href="app/rawtherapee.py"><img src="docs/badges/raw.svg" alt="RAW · RawTherapee 5.13"></a>
     <a href="app/compute.py"><img src="docs/badges/device.svg" alt="GPU · OpenCL and optional CUDA"></a>
     <br>
     <a href="photocore.py"><img src="docs/badges/py.svg" alt="Python 3.12"></a>
@@ -52,7 +52,9 @@ Windows x64 需要 Python 3.12 和 py 启动器、Node.js 22.12 以上或 24、n
 .\Start-PhotoCore.cmd
 ```
 
-首次运行会下载依赖、darktable 和模型，编译原生库及网页。需要 CUDA 推理时，可为安装脚本加 `-Cuda`。
+首次运行会下载依赖、RawTherapee 5.13 和模型，编译原生库及网页。需要 CUDA 推理时，可为安装脚本加 `-Cuda`。
+
+默认创建新的 `data/Studio-RT.pcore`，不迁移旧工程。安装脚本尝试构建常驻预览进程。只安装正式显影链可加 `-CliOnly`。详见[运行环境及测试](docs/rawtherapee.md)。
 
 启动脚本默认只启动服务。可以手动打开[本机工作台](http://127.0.0.1:7926/) 导入照片，或用 `.\Start-PhotoCore.cmd --browser` 主动打开系统浏览器。顶栏 **EN / 中** 可以切换语言。导出结束后，用 `.\Stop-PhotoCore.ps1` 停止服务。
 
@@ -74,9 +76,10 @@ Windows x64 需要 Python 3.12 和 py 启动器、Node.js 22.12 以上或 24、n
 ## 工具
 
 - **[系统提示词](docs/guide.zh-CN.md#系统提示词)** 在左侧「提示词」编辑整个工程共用的 [Markdown 工作指令](WORKFLOW.md)，查看[工作台协议](AGENTS.md)和本地开源工具。另有默认留空的「审美偏好」，可以自行填写或请 Codex 代填，按编号引用本地图片或网络例图。保存后从下一次修图生效。
-- **[导出为](docs/guide.zh-CN.md#导出为)** 可预览导出效果、调整尺寸与品质，支持 JPEG、PNG、TIFF、WebP 和 8/16 位分层 PSD。
+- **[导出为](docs/guide.zh-CN.md#导出为)** 可预览导出效果、调整尺寸与品质，支持 JPEG、PNG、TIFF、WebP 和 8/16 位分层 PSD。可转换并嵌入 ICC，TIFF 还支持 8/16 位 CMYK 和 32 位线性 Rec.2020。
 - **[图库管理](docs/guide.zh-CN.md#图库与磁盘)** 可批量移除目录索引、收起和恢复胶卷照片、查看磁盘占用及清理可重建缓存。硬盘原片和编辑历史均保留。
-- **显影与调色** 支持 darktable、独立 LibRaw 传感器读取及手动调色。
+- **[RawTherapee 显影](docs/rawtherapee.md)** 手动调色和 Codex 共用一份 PP3 配方。可对照标准、中性与 Unclipped 参考图，并用 LibRaw 检查原始通道。
+- **[色彩管理](docs/color-management.zh-CN.md)** 使用线性 Rec.2020 底图。可检查原尺寸细节、裁切、色域和 Lab 取样，支持 RGB 与 CMYK 软校样。
 - **[本地 LUT 库](docs/guide.zh-CN.md#本地-lut-库)** 在 **调色 → 专业** 导入单个 `.cube` 可立即应用。多选文件或导入整个文件夹只会入库。在同一工程内可跨照片搜索、复用和调整强度，移出库后仍保留文件和修图记录。
 - **蒙版与合成** 支持 HQ-SAM、ViTMatte、点选和手绘、像素锁定、局部素材导入与无损对比。
 - **自主修形** 支持多点推拉、位移场、保护区和任意命名通道。可随照片设计不同算法。
@@ -92,8 +95,9 @@ Windows x64 需要 Python 3.12 和 py 启动器、Node.js 22.12 以上或 24、n
 
 | 项目 | 在 Latent Forge 中的用途 | 源码仓库 |
 | --- | --- | --- |
-| darktable | 对 RAW 照片进行显影，应用 XMP 文件中保存的调整。 | [darktable-org/darktable](https://github.com/darktable-org/darktable) |
-| LibRaw | 解码相机 RAW 文件，读取传感器原始数据。 | [LibRaw/LibRaw](https://github.com/LibRaw/LibRaw) |
+| Little CMS 2 | 处理 ICC 色彩转换、印刷校样和色差测量。 | [mm2/Little-CMS](https://github.com/mm2/Little-CMS) |
+| RawTherapee 5.13 | RAW 显影、全局调色、细节处理和 Lensfun 镜头校正。 | [RawTherapee](https://github.com/RawTherapee/RawTherapee/tree/5.13) |
+| LibRaw | 读取传感器原始数据和嵌入缩略图。 | [LibRaw/LibRaw](https://github.com/LibRaw/LibRaw) |
 | HQ-SAM | 根据点选或框选的位置分割主体。 | [SysCV/sam-hq](https://github.com/SysCV/sam-hq) |
 | ViTMatte | 精细调整发丝等边缘的透明度，保留抠图细节。 | [hustvl/ViTMatte](https://github.com/hustvl/ViTMatte) |
 | MediaPipe | 检测面部和身体关键点，分割头发、面部、衣物等区域。 | [google-ai-edge/mediapipe](https://github.com/google-ai-edge/mediapipe) |

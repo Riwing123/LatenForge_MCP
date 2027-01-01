@@ -50,6 +50,8 @@ class Studio:
             c.request('GET' if body is None else 'POST','/api/'+path,data,{**headers,'Content-Type':'application/json'})
             r=c.getresponse()
             payload=r.read()
+            if r.status==404 and path.startswith('develop/'):
+                raise ValueError('当前工作台不提供 RawTherapee 接口。切换前请先完成正在进行的编辑和导出，参见 docs/rawtherapee.md')
             if r.status!=200:raise ValueError(payload.decode('utf8',errors='replace'))
             return json.loads(payload) if 'json' in r.getheader('content-type','') else payload
         finally:c.close()
@@ -107,6 +109,28 @@ class Studio:
         a=cv2.imdecode(np.frombuffer(data,np.uint8),cv2.IMREAD_UNCHANGED)
         return a[:,:,::-1].copy() if a.ndim==3 else a
     def view(self,doc,**params):return self.request('view/'+doc,params)
+    def color(self,doc,*,space='srgb',intent='perceptual',full=False,head=None,patch=None,bpc=True,dither=False):
+        """Per-channel histogram, added clipping and gamut risk. No edit is committed."""
+        return self.request('color/'+doc,dict(space=space,intent=intent,full=full,head=head,patch=patch,bpc=bpc,dither=dither))
+    def sample(self,doc,x,y,*,radius=2,space='srgb',intent='perceptual',bpc=True,paper=False,head=None):
+        """Read full-resolution output channels, D50 Lab and output conversion error."""
+        return self.request('color/'+doc+'/sample',dict(x=x,y=y,radius=radius,space=space,intent=intent,
+                                                       bpc=bpc,paper=paper,head=head))
+    def profiles(self):
+        return self.request('icc')
+    def import_profile(self,path):
+        """Install an RGB or CMYK print profile in the current local project, returning its stable ID."""
+        f=Path(path)
+        if f.suffix.lower() not in ('.icc','.icm') or not 132<=f.stat().st_size<=8*1024**2:
+            raise ValueError('Expected an RGB or CMYK print .icc/.icm profile up to 8 MiB')
+        return self.request('icc',files={'file':(f.name,f.read_bytes(),'application/vnd.iccprofile')})
+    def develop(self,doc,full=False):
+        """Read the shared RT parameters, bounds and optionally the complete PP3."""
+        return self.request('develop/'+doc+('?full=1' if full else ''))
+    def import_pp3(self,doc,base,path):
+        p=Path(path)
+        if p.suffix.lower()!='.pp3' or p.stat().st_size>2**20:raise ValueError('Expected a PP3 up to 1 MiB')
+        return self.edit(doc,base,patch={'develop':{'pp3':p.read_text(encoding='utf-8-sig')}})
     def raw(self,doc,mode='inspect',**kw):return self.request('raw/'+doc+'?'+urlencode(dict(mode=mode,**kw)))
     def landmarks(self,doc,kind='face',pixels=True):
         if kind not in ('face','pose'):raise ValueError('face or pose')
@@ -143,8 +167,14 @@ class Studio:
     def panel_review(self,doc,base):
         """Inspect a few small trial renders locally without creating an edit."""
         return self.request('panel-review/'+doc,dict(base=base))
-    def install(self,doc,base,script,params,panel,*,tone_stage='before',panel_hints=None):
-        """Only call this on locally reviewed Python. Worker has ordinary user rights."""
+    def install(self,doc,base,script,params,panel,*,tone_stage='before',panel_hints=None,color_space='srgb'):
+        """Install locally reviewed Python only. The worker has ordinary user rights.
+
+        RT develops first. srgb supplies uint16, linear-rec2020 supplies float32.
+        tone_stage selects masked adjustments before or after the algorithm.
+        """
+        if color_space not in ('srgb','linear-rec2020'):
+            raise ValueError('Unsupported custom color space')
         data=Path(script).read_bytes()
         digest=hashlib.sha256(data).hexdigest()
         target=Path(self.request('doctor')['project'])/'operations'
@@ -154,11 +184,12 @@ class Studio:
         stamp=ROOT/'.runtime/trusted'/digest
         stamp.parent.mkdir(exist_ok=True);stamp.touch()
         operation=dict(hash=digest,params=params,toneStage=tone_stage)
+        if color_space!='srgb':operation['colorSpace']=color_space
         if panel_hints is not None:operation['panelHints']=panel_hints
         return self.edit(doc,base,'custom','安装本地算法',operation=operation,panel=panel)
 def main():
     ap=argparse.ArgumentParser(description='PhotoCore CLI. Use @file.json for a JSON body.')
-    ap.add_argument('action',choices=['docs','doctor','link','get','history','edit','view','raw','face','pose','export','panel','patch','install','index','catalog','open','prepare','design','tune','field','contexts','events','claim','finish','canvas','connect','disconnect','progress'])
+    ap.add_argument('action',choices=['docs','doctor','link','get','history','edit','view','raw','develop','face','pose','export','panel','patch','install','index','catalog','open','prepare','design','tune','field','contexts','events','claim','finish','canvas','connect','disconnect','progress'])
     ap.add_argument('target',nargs='?',default='')
     ap.add_argument('arg',nargs='?',default='')
     ap.add_argument('--out');ap.add_argument('--base',type=int)
@@ -184,6 +215,7 @@ def main():
     elif k=='get':out=s.get(d,**obj())
     elif k=='progress':out=s.progress(d,**obj())
     elif k=='history':out=s.request('history/'+d)
+    elif k=='develop':out=s.develop(d,**obj())
     elif k=='raw':out=s.raw(d,a.arg or 'inspect')
     elif k in ('pose','face'):out=s.request('landmarks/'+d+'?kind='+k)
     elif k=='export':out=s.export(d,a.arg or 'tif')

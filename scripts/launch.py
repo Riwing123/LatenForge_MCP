@@ -5,13 +5,18 @@ from photocore import Studio
 root=Path(__file__).resolve().parents[1]
 runtime=root/'.runtime'
 def ready():
-    c=http.client.HTTPConnection('127.0.0.1',7926,timeout=2)
+    # Windows may take just over two seconds to report WSAECONNREFUSED.
+    # Only an explicit refusal allows launching another server.
+    c=http.client.HTTPConnection('127.0.0.1',7926,timeout=5)
     try:
         c.request('GET','/health')
-        if json.loads(c.getresponse().read())['service']!='PhotoCore':
+        info=json.loads(c.getresponse().read())
+        if info.get('service')!='PhotoCore':
             raise RuntimeError('Port 7926 is in use')
+        if info.get('engine')!='RawTherapee':
+            raise RuntimeError('Port 7926 is serving the previous studio. Finish active edits and exports before switching. See docs/rawtherapee.md.')
         return True
-    except (ConnectionRefusedError,TimeoutError):return False
+    except ConnectionRefusedError:return False
     finally:c.close()
 def ensure_studio(*,from_client=False):
     runtime.mkdir(exist_ok=True)
@@ -27,7 +32,7 @@ def ensure_studio(*,from_client=False):
                     if time.monotonic()>until:raise TimeoutError('Studio launch timed out')
                     time.sleep(.15)
         if not ready():
-            env=dict(os.environ,PHOTOCORE_PORT='7926',PHOTOCORE_PROJECT=str(root/'data/Studio.pcore'),
+            env=dict(os.environ,PHOTOCORE_PORT='7926',PHOTOCORE_PROJECT=str(root/'data/Studio-RT.pcore'),
                      PYTHONUTF8='1',TEMP=str(runtime),TMP=str(runtime))
             # A quiet batch client only opts out for its own requests.
             if from_client:env.pop('PHOTOCORE_AUTO_UI',None)
@@ -40,7 +45,7 @@ def ensure_studio(*,from_client=False):
                 if server.poll() is not None or time.monotonic()>until:
                     raise RuntimeError('Start failed, see .runtime/server.err')
                 time.sleep(.25)
-        if Path(Studio(7926).request('doctor')['project']).resolve()!=root/'data/Studio.pcore':
+        if Path(Studio(7926).request('doctor')['project']).resolve()!=root/'data/Studio-RT.pcore':
             raise RuntimeError('A different studio is using port 7926.')
 
 def main(argv=None):

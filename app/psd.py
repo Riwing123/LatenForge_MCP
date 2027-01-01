@@ -9,6 +9,8 @@ from typing import Callable
 
 import numpy as np
 
+from .quantize import reduce8
+
 MODES = {'normal': b'norm', 'multiply': b'mul ', 'screen': b'scrn', 'overlay': b'over'}
 
 
@@ -92,16 +94,16 @@ def size(w, h, depth, ppi, profile, layers):
     return _plan(w, h, depth, ppi, profile, layers)[2]
 
 
-def write(fp, composite, depth, ppi, profile, layers):
+def write(fp, composite, depth, ppi, profile, layers, *, quantization='legacy'):
     h, w = composite.shape[:2]
     header, tail, expected = _plan(w, h, depth, ppi, profile, layers)
 
-    def plane(data):
+    def plane(data,method=quantization):
         if data.shape != (h, w) or data.dtype != np.uint16:
             raise ValueError('图层尺寸或位深不匹配')
         for y in range(0, h, 256):
             rows = data[y:y+256]
-            fp.write((rows.astype('>u2') if depth == 16 else (rows >> 8).astype('u1')).tobytes())
+            fp.write((rows.astype('>u2') if depth == 16 else reduce8(rows,method,y=y)).tobytes())
 
     fp.write(header)
     for layer in layers:  # bottom to top, including hidden layers
@@ -114,7 +116,7 @@ def write(fp, composite, depth, ppi, profile, layers):
         del rgb
         if layer.mask:
             fp.write(bytes(2))
-            plane(layer.mask())
+            plane(layer.mask(),'legacy')
     fp.write(tail)
     fp.write(bytes(2))  # composite compression
     for i in range(3):

@@ -79,12 +79,12 @@ def describe(d,job):
 
 def field_aliases(desc):
     aliases={}
-    tone_names={'ev':'曝光 Exposure','temp':'色温 Temperature','contrast':'对比度 Contrast',
-                'sat':'饱和度 Saturation','highlights':'高光 Highlights','shadows':'阴影 Shadows',
-                'tint':'色调 Tint','fade':'褪色 Fade','vignette':'暗角 Vignette'}
+    from .rt_profile import NUMERIC
+    names_by_key={'develop.'+k:row[6:8] for k,row in NUMERIC.items()}
+    names_by_key.update({'tone.localEV':['局部曝光','Local exposure'],'tone.localSat':['局部饱和度','Local saturation']})
     for k in desc['fields']:
         names=[k,desc['labels'].get(k,'')]
-        if k.startswith('tone.'):names+=tone_names.get(k[5:],'').split()
+        names+=names_by_key.get(k,[])
         for name in names:
             if name:aliases.setdefault(name.strip().casefold(),set()).add(k)
     return aliases
@@ -155,7 +155,7 @@ def quick_layout(desc):
 
 def pad_scene(i,pad,fields):
     label=pad.label.model_dump() if pad.label else (
-        dict(zh='光色',en='Light') if (pad.x,pad.y)==('tone.temp','tone.ev') else dict(zh='微调',en='Fine tune'))
+        dict(zh='光色',en='Light') if (pad.x,pad.y)==('develop.temperature','develop.exposure') else dict(zh='微调',en='Fine tune'))
     node=dict(x=0,y=0,label=label)
     for axis,field in [('x',pad.x),('y',pad.y)]:
         lo,hi,step=fields[field]
