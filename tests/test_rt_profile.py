@@ -50,6 +50,13 @@ def test_passthrough_and_activation():
     assert not pp.read(pp.apply(cfg,{'shadows':8,'shadowEnabled':False}))['shadowEnabled']
 
 
+def test_rt_fractional_control_round_trip_cache():
+    cfg=pp.parse('[Exposure]\nCompensation=0.29999999999999999\nAuto=false\n')
+    initial=pp.encode(pp.apply(cfg,{}))
+    pp.apply(cfg,{'exposure':1.5})
+    assert pp.encode(pp.apply(cfg,{'exposure':.3}))==initial
+
+
 def test_rt_event_groups():
     a=pp.encode(pp.apply(pp.parse(''),dict(exposure=.1)))
     def changed(**kwargs):return pp.encode(pp.apply(pp.parse(a),kwargs))
@@ -58,7 +65,10 @@ def test_rt_event_groups():
     assert rt_preview.event(a,changed(temperature=5800))=='white'
     assert rt_preview.event(a,changed(shadows=15))=='shadows'
     assert rt_preview.event(a,changed(vibrance=10))=='vibrance'
-    assert rt_preview.event(a,changed(temperature=5800,contrast=4))=='all'
+    assert rt_preview.event(a,changed(temperature=5800,contrast=4))=='white'
+    assert rt_preview.event(a,changed(shadows=5,contrast=4))=='exposure'
+    assert rt_preview.event(a,changed(sharpenAmount=80,defringeRadius=2))=='detail'
+    assert rt_preview.event(a,changed(lumaNoise=8))=='rgb'
     assert rt_preview.event(a,changed(demosaic='rcd'))=='all'
 
 

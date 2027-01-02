@@ -1,10 +1,12 @@
 """16-bit tile render, editable paths, constrained layers and checkpointed protection."""
+import hashlib
+import json
 import threading
 from pathlib import Path
 from .native import native
 from .masks import alpha
 from . import warp,compute,custom,repair,icc
-from .media import (np,cv,EXPORT,array,proxy,uuid,size_fit)
+from .media import (np,cv,EXPORT,array,proxy,uuid,size_fit,display_source)
 def linear_key(doc):
     s=doc['state']
     if (s.get('rt') or {}).get('wide'):return s['rt']['wide']
@@ -51,29 +53,39 @@ def has_composite(s):
     return bool(s['protection']) or any(x['enabled'] and x['opacity'] for x in s['layers'])
 
 
-def layer_stack(s, d, img, w, h, rect, convert=None, *, opencl=False):
+def layer_stack(s, d, img, w, h, rect, convert=None, *, resident=None):
     """Yield RGB planes in the composite's space, keeping masks untransformed.
 
     Healing samples the lower stack in document coordinates.
     """
     bounds=rect or (0,0,w,h)
     x,y,tw,th=bounds
+    def texture(layer):
+        if layer['rgb']:
+            over=resized(layer['rgb'],w,h)[y:y+th,x:x+tw]
+            if over.shape!=img.shape or over.dtype!=np.uint16:
+                raise ValueError('图层格式不正确')
+            return over
+        # A colour fill only needs three samples, even on a 42 MP canvas.
+        return np.array([int(layer['color'][i:i+2],16)*257 for i in (1,3,5)],np.uint16).reshape(1,1,3)
     for layer in s['layers']:
         if not layer['enabled'] or layer['opacity']==0:continue
         if layer.get('heal'):
             repair.apply(img,layer,d,w,h,bounds,blend)
             continue
-        a=alpha(layer['mask'],d,w,h,rect)
-        if a is None:continue
-        if layer['rgb']:
-            over=resized(layer['rgb'],w,h)[y:y+th,x:x+tw]
-            if over.shape!=img.shape or over.dtype!=np.uint16:
-                raise ValueError('图层格式不正确')
-            if convert:over=convert(over)
+        if resident:
+            # Only whole, interactive sRGB frames without sample-dependent
+            # healing use this path. Reordering or opacity needs no re-upload.
+            digest=hashlib.sha256(json.dumps(layer['mask'],sort_keys=True).encode()).digest()
+            a=resident(('layer-mask',d['w'],d['h'],w,h,digest),lambda:alpha(layer['mask'],d,w,h))
+            if a is None:continue
+            key=('layer-rgb',w,h,layer['rgb'] or layer['color'])
+            over=resident(key,lambda:texture(layer))
         else:
-            value=np.array([int(layer['color'][i:i+2],16)*257 for i in (1,3,5)],np.uint16).reshape(1,1,3)
-            # A colour fill only needs three samples, even on a 42 MP canvas.
-            over=convert(value) if convert else value
+            a=alpha(layer['mask'],d,w,h,rect)
+            if a is None:continue
+            over=texture(layer)
+            if convert:over=convert(over)
         mode=['normal','screen','multiply'].index(layer['mode'])
         yield over,a,layer['opacity'],mode
 
@@ -88,14 +100,16 @@ def _ptr(a):
     return a.ctypes.data if a is not None and a.size else None
 
 
-def _local(key,src,bounds,ev,sat,packed,base,moving,gate,field,extent,mask):
+def _local(key,src,bounds,ev,sat,packed,base,moving,gate,field,extent,mask,*,interactive=False):
     x,y,tw,th=bounds
+    if mask is not None and (mask.shape!=(th,tw) or mask.dtype!=np.uint16 or not mask.flags.c_contiguous):
+        raise ValueError('局部合成的蒙版与画布不匹配')
     if src.dtype!=np.float32 or src.ndim!=3 or src.shape[-1]!=3 or not src.flags.c_contiguous:
         raise ValueError('局部合成需要连续的 RGB Float32 底图')
     h,w=src.shape[:2]
     out=np.empty((th,tw,3),np.float32)
     gain=2.**ev-1.
-    if not (key and (w*h>=100000 or compute.mode()=='gpu') and
+    if not ((w*h>=100000 or interactive or compute.mode()=='gpu') and
             compute.try_render(key,src,bounds,gain,sat*.01,packed,base,moving,gate,field,extent,mask,out)):
         native.renderLocal(_ptr(src),w,h,x,y,tw,th,gain,sat*.01,_ptr(packed),base,moving,len(packed),
                            _ptr(gate),_ptr(field),*extent,_ptr(mask),_ptr(out))
@@ -103,6 +117,12 @@ def _local(key,src,bounds,ev,sat,packed,base,moving,gate,field,extent,mask):
 
 
 def render(doc,edge=1600,rect=None,source='current',*,linear=False):
+    if rect and doc['state'].get('custom'):
+        with big_lock:return _render(doc,edge,rect,source,linear)
+    return _render(doc,edge,rect,source,linear)
+
+
+def _render(doc,edge,rect,source,linear):
     s,d=doc['state'],doc['meta']
     floating=_float_algorithm(s)
     if linear and (source!='current' or compatibility_steps(doc)):
@@ -125,26 +145,41 @@ def render(doc,edge=1600,rect=None,source='current',*,linear=False):
     draft=doc.get('_draft') if source not in ('original','base') else None
     wide=linear_key(doc) if draft is None and source not in ('original','base') else None
     key=d['master'] if source=='original' else s['master']
-    src=draft if draft is not None else proxy(key,edge)
-    h,w=src.shape[:2];sx=w/d['w'];sy=h/d['h']
-    crop=None
+    # Float operations can go straight to the linear master. Do not build an
+    # unused full-resolution display view before a crop, proof or export.
+    src=draft
+    derived=display_source(key) if rect else None
+    if src is None and not wide and not derived:src=proxy(key,edge)
+    if src is None:
+        w,h=size_fit(d['w'],d['h'],edge) if edge else (d['w'],d['h'])
+    else:h,w=src.shape[:2]
+    crop=window=None
     healing=any(l.get('heal') and l['enabled'] and l['opacity'] for l in s['layers'])
     if rect:
         x,y,tw,th=rect
         if min(x,y)<0 or min(tw,th)<1 or x+tw>w or y+th>h:raise ValueError('裁片超出原尺寸画布')
-        if s['custom'] and source not in ('original','mask','base'):
-            with big_lock:return render(doc,0,source=source,linear=linear)[y:y+th,x:x+tw].copy()
         if source not in ('original','base'):
             if healing:rect=repair.expand(rect,s['layers'],d)
             if (x,y,tw,th)!=rect:
                 u,v=x-rect[0],y-rect[1]
                 crop=np.s_[v:v+th,u:u+tw]
                 x,y,tw,th=rect
+            if s['custom']:
+                # An arbitrary operation may need global context. Once it
+                # finishes, only process the ROI and required healing donors.
+                window=(x,y,tw,th)
+                rect=None
+                x,y,tw,th=0,0,w,h
     else:x,y,tw,th=0,0,w,h
     roi=np.s_[y:y+th,x:x+tw]
-    if source in ('original','base'):return np.ascontiguousarray(src[roi])
+    def base_pixels():
+        if src is not None:return src[roi]
+        if derived:return icc.convert(array(derived)[roi],'linear-rec2020','srgb')
+        return proxy(key,edge)[roi]
+    if source in ('original','base'):return np.ascontiguousarray(base_pixels())
     usemask=source=='overlay' or s['tone']['localEV'] or s['tone']['localSat']
-    m=alpha(s['mask'],d,w,h,rect) if usemask else None
+    post_mask=bool(window and s['custom'].get('toneStage')=='after')
+    m=alpha(s['mask'],d,w,h,window if post_mask else rect) if usemask else None
     bounds=(x,y,tw,th)
     packed,base,moving,gate,field=warp.compile_motion(s,d,w,h,bounds)
     if field is not None:
@@ -153,21 +188,37 @@ def render(doc,edge=1600,rect=None,source='current',*,linear=False):
     else:extent=(0,0,0,0)
     ev,sat=(s['tone'][k] if m is not None else 0 for k in ('localEV','localSat'))
     after=bool(s['custom'] and s['custom'].get('toneStage')=='after' and (ev or sat))
-    motion=bool(moving or field is not None)
+    painted=any(a.get('paints') for a in s.get('axes',()))
+    motion=bool(moving or field is not None or painted)
+    interactive=bool(doc.get('_interactive') and source in ('current','overlay') and not rect and not linear and 0<edge<=1280)
+    def working(a):
+        result=compute.try_preview(a) if interactive else None
+        return result if result is not None else icc.convert(a,'srgb','linear-rec2020',np.float32)
+    def display(a):
+        result=compute.try_preview(a) if interactive else None
+        return result if result is not None else icc.convert(a,'linear-rec2020','srgb')
     # A normal, unedited sRGB frame is the cached ICC conversion of RT's result.
     # Floating algorithms, masked work and wide exports consume the linear master.
     work=linear or floating or motion or (not after and (ev or sat))
     if work:
-        rgb=proxy(wide,edge) if wide else None
-        if rgb is not None and (rgb.shape!=src.shape or rgb.dtype!=np.float32):
+        rgb=proxy(wide,edge,memory=bool(s.get('rt'))) if wide else None
+        if rgb is not None and (rgb.shape!=(h,w,3) or rgb.dtype!=np.float32):
             raise ValueError('显影底图尺寸或精度错误')
         if motion or ((ev or sat) and not after):
-            if rgb is None:rgb=icc.convert(src,'srgb','linear-rec2020',np.float32)
-            img=_local(wide or (key if draft is None else None),rgb,bounds,ev,sat,packed,base,moving,
-                       gate,field,extent,None if after else m)
-        elif rgb is not None:img=rgb[roi].copy()
-        else:img=icc.convert(src[roi],'srgb','linear-rec2020',np.float32)
-    else:img=src[roi].copy()
+            if rgb is None:rgb=working(src if src is not None else proxy(key,edge))
+            resident=wide or (key if draft is None else None)
+            if painted:
+                from .portrait_fx import paint
+                rgb=paint(rgb,s['axes'],w,h,d)
+                resident=None
+            img=_local(resident,rgb,bounds,ev,sat,packed,base,moving,
+                       gate,field,extent,None if after or post_mask else m,interactive=interactive)
+        elif rgb is not None:
+            # The algorithm worker already copies into its private mapping.
+            img=rgb[roi] if floating else rgb[roi].copy()
+        else:img=working(src[roi])
+    else:
+        img=base_pixels().copy()
     look=s.get('look')
     def apply_lut():
         lut=array(look['asset'])
@@ -176,19 +227,38 @@ def render(doc,edge=1600,rect=None,source='current',*,linear=False):
         native.cube16(_ptr(img),tw*th,_ptr(lut),len(lut),look['strength'])
     early=bool(look and look['strength'] and not look.get('afterCustom') and s['custom'] and not floating)
     if s['custom']:
-        if not floating and img.dtype==np.float32:img=icc.convert(img,'linear-rec2020','srgb')
+        if not floating and img.dtype==np.float32:img=display(img)
         if early:apply_lut()
-        img=execute_custom(img,s['custom'],d['id'])
+        cached=None
+        if interactive and floating and wide and not motion and s['custom'].get('toneStage')=='after':
+            op=s['custom']
+            cached=(d['id'],wide,w,h,op['hash'],tuple(sorted(op['params'].items())))
+            img=custom.pool.render(img,op,d['id'],preview_key=cached)
+        else:
+            img=execute_custom(img,s['custom'],d['id'])
+        if window:
+            x,y,tw,th=rect=window
+            roi=np.s_[y:y+th,x:x+tw]
+            img=img[roi].copy()
+            if m is not None and not post_mask:m=m[roi].copy()
         if after:
-            if not floating:img=icc.convert(img,'srgb','linear-rec2020',np.float32)
-            img=_local(None,img,(0,0,tw,th),ev,sat,np.empty(0,np.float32),0,0,None,None,(0,0,0,0),m)
+            if not floating:img=working(img)
+            preview=compute.try_preview(img,(m,ev,sat),cached) if interactive else None
+            if preview is not None:img=preview
+            else:img=_local(None,img,(0,0,tw,th),ev,sat,np.empty(0,np.float32),0,0,None,None,(0,0,0,0),m)
     if linear:return img[crop].copy() if crop is not None else img
     if img.dtype==np.float32:
-        img=icc.convert(img,'linear-rec2020','srgb')
+        img=display(img)
         if not motion and not s['custom'] and m is not None:
-            cv.copyTo(src[roi],(m==0).astype('uint8'),img)
+            cv.copyTo(base_pixels(),(m==0).astype('uint8'),img)
     if not early and look and look['strength']:apply_lut()
-    composite(img,layer_stack(s,d,img,w,h,rect))
+    def stack(resident=None):
+        return layer_stack(s,d,img,w,h,rect,resident=resident)
+    if interactive and not healing and s['layers']:
+        result=compute.try_preview(img,layers=stack)
+        if result is not None:img=result
+        else:composite(img,stack())
+    else:composite(img,stack())
     if s['protection']:
         lock=s['protection']
         preserved=resized(lock['rgb'],w,h)[roi]
@@ -196,7 +266,7 @@ def render(doc,edge=1600,rect=None,source='current',*,linear=False):
         cv.copyTo(preserved,(locked>0).astype('uint8'),img)
     if source=='overlay' and m is not None:
         blend(img,np.array([[[59750,12079,21845]]],np.uint16),m,.52)
-    if source=='diff':img=cv.convertScaleAbs(cv.absdiff(img,proxy(s['master'],edge)[roi]),alpha=4/257.).astype('uint16')*257
+    if source=='diff':img=cv.convertScaleAbs(cv.absdiff(img,base_pixels()),alpha=4/257.).astype('uint16')*257
     return img[crop].copy() if crop is not None else img
 def export(doc,fmt,options=None):
     if fmt=='pp3':

@@ -1,0 +1,3454 @@
+{
+  "version": 3,
+  "baseVersion": 2,
+  "bounds": {
+    "height": [
+      1.1696,
+      1.2298
+    ],
+    "jaw": [
+      0.7827,
+      0.8107
+    ],
+    "eye": [
+      0.1925,
+      0.2062
+    ],
+    "nose": [
+      0.215,
+      0.2384
+    ],
+    "mouth": [
+      0.3454,
+      0.3872
+    ]
+  },
+  "features": {
+    "style.classic": {
+      "base": 1.8,
+      "at100": 1.8,
+      "basis": "D",
+      "radius": 0.08352,
+      "p10p90": [
+        0.07828,
+        0.08926
+      ],
+      "measure": "颊外缘与颌角相邻折点的较短间距",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364,
+      "conditions": {
+        "heightLow": {
+          "at100": 1.7,
+          "radius": 0.07893,
+          "n": 36
+        }
+      }
+    },
+    "style.youthful": {
+      "base": 4,
+      "at100": 4,
+      "basis": "H",
+      "radius": 0.32915,
+      "p10p90": [
+        0.29385,
+        0.34978
+      ],
+      "measure": "唇颏沟至颏底可动段",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364,
+      "conditions": {
+        "heightHigh": {
+          "at100": 3.81,
+          "radius": 0.31359,
+          "n": 51
+        }
+      }
+    },
+    "style.fresh": {
+      "base": 3,
+      "at100": 3,
+      "basis": "眉首尾弦长",
+      "radius": 0.18805,
+      "p10p90": [
+        0.17478,
+        0.20201
+      ],
+      "measure": "眉峰到上睑及两倍眉厚",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 648,
+      "conditions": {
+        "oblique": {
+          "at100": 2.79,
+          "radius": 0.17458,
+          "n": 110
+        }
+      }
+    },
+    "style.soft": {
+      "base": 12,
+      "at100": 12,
+      "basis": "D",
+      "radius": 0.01459,
+      "p10p90": [
+        0.01366,
+        0.0157
+      ],
+      "measure": "眉妆与额面亮度对比，眉部作主测区",
+      "mode": "appearance",
+      "evidence": "local",
+      "train": 108,
+      "test": 32,
+      "images": 352,
+      "conditions": {
+        "heightLow": {
+          "at100": 12,
+          "radius": 0.01405,
+          "n": 36
+        }
+      }
+    },
+    "style.bold": {
+      "base": 15,
+      "at100": 15,
+      "basis": "D",
+      "radius": 0.01301,
+      "p10p90": [
+        0.01217,
+        0.01406
+      ],
+      "measure": "眉峰与邻近眉骨亮度差",
+      "mode": "appearance",
+      "evidence": "local",
+      "train": 104,
+      "test": 32,
+      "images": 315,
+      "conditions": {
+        "heightLow": {
+          "at100": 15,
+          "radius": 0.01252,
+          "n": 35
+        }
+      }
+    },
+    "contour.taper_jaw": {
+      "base": 3,
+      "at100": 2.33,
+      "basis": "J",
+      "radius": 0.10486,
+      "p10p90": [
+        0.09699,
+        0.11355
+      ],
+      "measure": "颌角到邻段与同侧口角净距",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364,
+      "conditions": {
+        "jawHigh": {
+          "at100": 2.23,
+          "radius": 0.1005,
+          "n": 37
+        }
+      }
+    },
+    "contour.balance_chin": {
+      "base": 4,
+      "at100": 4,
+      "basis": "H",
+      "radius": 0.29142,
+      "p10p90": [
+        0.27571,
+        0.3046
+      ],
+      "measure": "颏高与近颏底截面宽",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364
+    },
+    "contour.cheeks": {
+      "base": 5,
+      "at100": 5,
+      "basis": "D",
+      "radius": 0.189,
+      "p10p90": [
+        0.1711,
+        0.21176
+      ],
+      "measure": "颧侧至外眦间距，两侧分摊总缩量",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364,
+      "conditions": {
+        "jawLow": {
+          "at100": 4.78,
+          "radius": 0.18064,
+          "n": 37
+        }
+      }
+    },
+    "contour.soften": {
+      "base": 30,
+      "at100": 30,
+      "basis": "D",
+      "radius": 0.08181,
+      "p10p90": [
+        0.07867,
+        0.08399
+      ],
+      "measure": "邻段弦中点残差与采样弧间距",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364
+    },
+    "ratio.upper": {
+      "base": 5,
+      "at100": 5,
+      "basis": "D",
+      "radius": 0.09864,
+      "p10p90": [
+        0.08352,
+        0.11353
+      ],
+      "measure": "实测中央发根至眉间的三成",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 109,
+      "test": 31,
+      "images": 356,
+      "conditions": {
+        "heightLow": {
+          "at100": 4.84,
+          "radius": 0.09547,
+          "n": 36
+        }
+      }
+    },
+    "ratio.crown": {
+      "base": 8,
+      "at100": 8,
+      "basis": "D",
+      "radius": 0.26819,
+      "p10p90": [
+        0.16666,
+        0.3756
+      ],
+      "measure": "分割发顶与实测发根间距",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 107,
+      "test": 31,
+      "images": 344,
+      "conditions": {
+        "heightLow": {
+          "at100": 7.22,
+          "radius": 0.24205,
+          "n": 36
+        }
+      }
+    },
+    "ratio.middle": {
+      "base": 4,
+      "at100": 3.64,
+      "basis": "D",
+      "radius": 0.09435,
+      "p10p90": [
+        0.08291,
+        0.10796
+      ],
+      "measure": "鼻下至上唇和半中庭，眉间固定",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 648,
+      "conditions": {
+        "smiling": {
+          "at100": 3.01,
+          "radius": 0.078,
+          "n": 110
+        },
+        "heightLow": {
+          "at100": 3.17,
+          "radius": 0.08212,
+          "n": 36
+        },
+        "heightHigh": {
+          "at100": 3.42,
+          "radius": 0.08875,
+          "n": 51
+        }
+      }
+    },
+    "ratio.lower": {
+      "base": 5,
+      "at100": 5,
+      "basis": "H",
+      "radius": 0.50827,
+      "p10p90": [
+        0.47585,
+        0.53571
+      ],
+      "measure": "人中和颏段的合计可用长度",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 648,
+      "conditions": {
+        "smiling": {
+          "at100": 4.68,
+          "radius": 0.47589,
+          "n": 110
+        },
+        "heightHigh": {
+          "at100": 4.78,
+          "radius": 0.48581,
+          "n": 51
+        }
+      }
+    },
+    "ratio.eye_gap": {
+      "base": 6,
+      "at100": 6,
+      "basis": "E",
+      "radius": 0.52552,
+      "p10p90": [
+        0.46731,
+        0.57522
+      ],
+      "measure": "双眼均分净距变化，避开鼻根与颞侧",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364
+    },
+    "face.head_size": {
+      "base": 5,
+      "at100": 2.03,
+      "basis": "头宽",
+      "radius": 0.13079,
+      "p10p90": [
+        0.11232,
+        0.14365
+      ],
+      "measure": "颈上连接至颏沟及画幅余量，颈侧作支点",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 107,
+      "test": 31,
+      "images": 343,
+      "conditions": {
+        "heightHigh": {
+          "at100": 1.95,
+          "radius": 0.13079,
+          "n": 47
+        }
+      }
+    },
+    "face.slim": {
+      "base": 3,
+      "at100": 1.87,
+      "basis": "D",
+      "radius": 0.08352,
+      "p10p90": [
+        0.07828,
+        0.08926
+      ],
+      "measure": "颊颌至邻近固定器官的可动宽",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364,
+      "conditions": {
+        "heightLow": {
+          "at100": 1.77,
+          "radius": 0.07893,
+          "n": 36
+        }
+      }
+    },
+    "face.hair_frame": {
+      "base": 3,
+      "at100": 0.73,
+      "basis": "头宽",
+      "radius": 0.03762,
+      "p10p90": [
+        0.02829,
+        0.0487
+      ],
+      "measure": "含发头宽与颞宽差的外半段",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 363,
+      "conditions": {
+        "uneven": {
+          "at100": 0.66,
+          "radius": 0.03532,
+          "n": 37
+        },
+        "heightLow": {
+          "at100": 0.66,
+          "radius": 0.03762,
+          "n": 36
+        }
+      }
+    },
+    "face.size": {
+      "base": 4,
+      "at100": 4,
+      "basis": "D",
+      "radius": 0.16277,
+      "p10p90": [
+        0.14572,
+        0.1764
+      ],
+      "measure": "外围过渡带取外眦至颧缘和颏高较小者",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364
+    },
+    "face.width": {
+      "base": 3.5,
+      "at100": 3.5,
+      "basis": "D",
+      "radius": 0.189,
+      "p10p90": [
+        0.1711,
+        0.21176
+      ],
+      "measure": "外眦到颧缘可用宽",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364
+    },
+    "face.smooth_curve": {
+      "base": 35,
+      "at100": 35,
+      "basis": "D",
+      "radius": 0.08352,
+      "p10p90": [
+        0.07828,
+        0.08926
+      ],
+      "measure": "轮廓最大弦中点残差与最短过渡段",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364,
+      "conditions": {
+        "heightLow": {
+          "at100": 33.08,
+          "radius": 0.07893,
+          "n": 36
+        }
+      }
+    },
+    "face.profile": {
+      "base": 3,
+      "at100": 3,
+      "basis": "H",
+      "radius": 0.19965,
+      "p10p90": [
+        0.14402,
+        0.26667
+      ],
+      "measure": "侧影鼻尖至鼻底、下庭分段的较小值",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 73,
+      "test": 26,
+      "images": 195
+    },
+    "face.temples": {
+      "base": 2.2,
+      "at100": 1.91,
+      "basis": "D",
+      "radius": 0.08532,
+      "p10p90": [
+        0.08043,
+        0.08973
+      ],
+      "measure": "颞缘到外眼角与颧部转折",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364,
+      "conditions": {
+        "heightLow": {
+          "at100": 1.84,
+          "radius": 0.0821,
+          "n": 36
+        }
+      }
+    },
+    "face.symmetry": {
+      "base": 30,
+      "at100": 30,
+      "basis": "D",
+      "radius": 0.06347,
+      "p10p90": [
+        0.05958,
+        0.06754
+      ],
+      "measure": "成对点中点相对中线的偏差，邻器官间距的 35%",
+      "mode": "motion",
+      "evidence": "proxy",
+      "train": 110,
+      "test": 32,
+      "images": 364
+    },
+    "face.cheekbones": {
+      "base": 2.5,
+      "at100": 2.5,
+      "basis": "D",
+      "radius": 0.17825,
+      "p10p90": [
+        0.16817,
+        0.18705
+      ],
+      "measure": "颧弓至外眦及颊缘下一转折",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364
+    },
+    "face.jaw_edge": {
+      "base": 18,
+      "at100": 18,
+      "basis": "D",
+      "radius": 0.0296,
+      "p10p90": [
+        0.0296,
+        0.0296
+      ],
+      "measure": "颏面与颏下颈侧亮度差，避开背景",
+      "mode": "appearance",
+      "evidence": "local",
+      "train": 110,
+      "test": 32,
+      "images": 354
+    },
+    "face.under_chin": {
+      "base": 40,
+      "at100": 12.82,
+      "basis": "D",
+      "radius": 0.00912,
+      "p10p90": [
+        0.0058,
+        0.01343
+      ],
+      "measure": "颏下次级暗带候选，排除主颌缘",
+      "mode": "appearance",
+      "evidence": "proxy",
+      "train": 104,
+      "test": 31,
+      "images": 287,
+      "conditions": {
+        "smiling": {
+          "at100": 10.31,
+          "radius": 0.00873,
+          "n": 92
+        },
+        "uneven": {
+          "at100": 4.54,
+          "radius": 0.00784,
+          "n": 30
+        },
+        "heightHigh": {
+          "at100": 10.47,
+          "radius": 0.00912,
+          "n": 39
+        }
+      }
+    },
+    "face.jaw_width": {
+      "base": 3,
+      "at100": 2.33,
+      "basis": "J",
+      "radius": 0.10486,
+      "p10p90": [
+        0.09699,
+        0.11355
+      ],
+      "measure": "颌角到邻接轮廓和口角，单侧计量",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364,
+      "conditions": {
+        "jawHigh": {
+          "at100": 2.23,
+          "radius": 0.1005,
+          "n": 37
+        }
+      }
+    },
+    "face.taper": {
+      "base": 3.5,
+      "at100": 3.5,
+      "basis": "J",
+      "radius": 0.16479,
+      "p10p90": [
+        0.15789,
+        0.17302
+      ],
+      "measure": "颏旁弧到尖端和颏沟距离",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364
+    },
+    "face.chin_length": {
+      "base": 8,
+      "at100": 8,
+      "basis": "H",
+      "radius": 0.32907,
+      "p10p90": [
+        0.29967,
+        0.34644
+      ],
+      "measure": "颏沟至下缘实测纵向跨度",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 648
+    },
+    "face.chin_tip": {
+      "base": 5,
+      "at100": 5,
+      "basis": "H",
+      "radius": 0.14564,
+      "p10p90": [
+        0.13728,
+        0.15375
+      ],
+      "measure": "近颏尖截面到尖端的过渡距离",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364
+    },
+    "face.hairline": {
+      "base": 6,
+      "at100": 6,
+      "basis": "D",
+      "radius": 0.1644,
+      "p10p90": [
+        0.13822,
+        0.18268
+      ],
+      "measure": "发际至眉间半距与额面可见段",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 109,
+      "test": 31,
+      "images": 356,
+      "conditions": {
+        "heightLow": {
+          "at100": 5.78,
+          "radius": 0.15829,
+          "n": 36
+        }
+      }
+    },
+    "face.vertical": {
+      "base": 2.5,
+      "at100": 2.5,
+      "basis": "D",
+      "radius": 0.16146,
+      "p10p90": [
+        0.14473,
+        0.17535
+      ],
+      "measure": "眉上净空与唇颏沟以下净空",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364
+    },
+    "face.horizontal": {
+      "base": 2.5,
+      "at100": 2.5,
+      "basis": "D",
+      "radius": 0.16363,
+      "p10p90": [
+        0.14972,
+        0.17511
+      ],
+      "measure": "最外眼角到颞颊轮廓",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364,
+      "conditions": {
+        "heightHigh": {
+          "at100": 2.42,
+          "radius": 0.15818,
+          "n": 51
+        }
+      }
+    },
+    "face.rotation": {
+      "base": 3,
+      "at100": 1.68,
+      "basis": "D",
+      "radius": 0.08314,
+      "p10p90": [
+        0.0667,
+        0.10556
+      ],
+      "measure": "鼻尖至最远旋转点与外围过渡带",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364,
+      "conditions": {
+        "uneven": {
+          "at100": 1.6,
+          "radius": 0.07901,
+          "n": 37
+        },
+        "heightLow": {
+          "at100": 1.62,
+          "radius": 0.08025,
+          "n": 36
+        }
+      }
+    },
+    "eye.size": {
+      "base": 8,
+      "at100": 8,
+      "basis": "E",
+      "radius": 0.43409,
+      "p10p90": [
+        0.33393,
+        0.52444
+      ],
+      "measure": "眼眦至鼻根、颞侧及睑眉净距的最小值",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 648,
+      "conditions": {
+        "uneven": {
+          "at100": 7.59,
+          "radius": 0.41206,
+          "n": 37
+        },
+        "eyeHigh": {
+          "at100": 7.5,
+          "radius": 0.40677,
+          "n": 31
+        }
+      }
+    },
+    "eye.height": {
+      "base": 12,
+      "at100": 12,
+      "basis": "E",
+      "radius": 0.14035,
+      "p10p90": [
+        0.12365,
+        0.15528
+      ],
+      "measure": "上睑至眉缘与半眼高，双睑平分",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 648,
+      "conditions": {
+        "smiling": {
+          "at100": 10.78,
+          "radius": 0.12612,
+          "n": 110
+        },
+        "uneven": {
+          "at100": 11.04,
+          "radius": 0.12911,
+          "n": 37
+        },
+        "eyeLow": {
+          "at100": 10.58,
+          "radius": 0.12379,
+          "n": 48
+        }
+      }
+    },
+    "eye.width": {
+      "base": 8,
+      "at100": 5.48,
+      "basis": "E",
+      "radius": 0.13329,
+      "p10p90": [
+        0.11223,
+        0.14979
+      ],
+      "measure": "双眦到最近虹膜缘的净距，留 0.012D 定位余量",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 648,
+      "conditions": {
+        "smiling": {
+          "at100": 5.13,
+          "radius": 0.12514,
+          "n": 110
+        },
+        "uneven": {
+          "at100": 5.14,
+          "radius": 0.12513,
+          "n": 37
+        },
+        "eyeLow": {
+          "at100": 5.01,
+          "radius": 0.12184,
+          "n": 48
+        },
+        "eyeHigh": {
+          "at100": 5.24,
+          "radius": 0.13,
+          "n": 31
+        }
+      }
+    },
+    "eye.vertical": {
+      "base": 6,
+      "at100": 6,
+      "basis": "E",
+      "radius": 0.43428,
+      "p10p90": [
+        0.33393,
+        0.53695
+      ],
+      "measure": "眉下净距与睑颊过渡带",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 648,
+      "conditions": {
+        "uneven": {
+          "at100": 5.69,
+          "radius": 0.41206,
+          "n": 37
+        },
+        "eyeHigh": {
+          "at100": 5.62,
+          "radius": 0.40677,
+          "n": 31
+        }
+      }
+    },
+    "eye.spacing": {
+      "base": 5,
+      "at100": 5,
+      "basis": "E",
+      "radius": 0.59742,
+      "p10p90": [
+        0.53694,
+        0.63625
+      ],
+      "measure": "眦至鼻根和颞侧的较短距离",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 648,
+      "conditions": {
+        "smiling": {
+          "at100": 4.42,
+          "radius": 0.52814,
+          "n": 110
+        },
+        "uneven": {
+          "at100": 4.53,
+          "radius": 0.54091,
+          "n": 37
+        },
+        "eyeLow": {
+          "at100": 4.68,
+          "radius": 0.55965,
+          "n": 48
+        },
+        "eyeHigh": {
+          "at100": 4.15,
+          "radius": 0.49599,
+          "n": 31
+        }
+      }
+    },
+    "eye.tilt": {
+      "base": 4,
+      "at100": 1.81,
+      "basis": "E",
+      "radius": 0.16917,
+      "p10p90": [
+        0.12497,
+        0.20112
+      ],
+      "measure": "外眦至虹膜近缘、眉尾、颞侧及睑裂高度，扣定位余量",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 648,
+      "conditions": {
+        "smiling": {
+          "at100": 1.34,
+          "radius": 0.12514,
+          "n": 110
+        },
+        "uneven": {
+          "at100": 1.33,
+          "radius": 0.12454,
+          "n": 37
+        },
+        "eyeLow": {
+          "at100": 1.31,
+          "radius": 0.12256,
+          "n": 48
+        },
+        "eyeHigh": {
+          "at100": 1.39,
+          "radius": 0.13,
+          "n": 31
+        }
+      }
+    },
+    "eye.lower_lid": {
+      "base": 10,
+      "at100": 10,
+      "basis": "E",
+      "radius": 0.2807,
+      "p10p90": [
+        0.2473,
+        0.31055
+      ],
+      "measure": "下睑至口角上四分之一段与睑裂高度",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 648,
+      "conditions": {
+        "smiling": {
+          "at100": 8.99,
+          "radius": 0.25224,
+          "n": 110
+        },
+        "uneven": {
+          "at100": 9.2,
+          "radius": 0.25823,
+          "n": 37
+        },
+        "eyeLow": {
+          "at100": 8.82,
+          "radius": 0.24758,
+          "n": 48
+        }
+      }
+    },
+    "eye.pupil": {
+      "base": 10,
+      "at100": 10,
+      "basis": "虹膜半径",
+      "radius": 0.31657,
+      "p10p90": [
+        0.16795,
+        0.426
+      ],
+      "measure": "暗瞳候选边至可见睑缘或虹膜外环",
+      "mode": "motion",
+      "evidence": "proxy",
+      "train": 99,
+      "test": 31,
+      "images": 382,
+      "conditions": {
+        "oblique": {
+          "at100": 8.99,
+          "radius": 0.31313,
+          "n": 85
+        },
+        "smiling": {
+          "at100": 7.84,
+          "radius": 0.28517,
+          "n": 50
+        },
+        "eyeLow": {
+          "at100": 7.85,
+          "radius": 0.26861,
+          "n": 22
+        }
+      }
+    },
+    "eye.inner": {
+      "base": 4,
+      "at100": 3.99,
+      "basis": "E",
+      "radius": 0.20176,
+      "p10p90": [
+        0.17182,
+        0.23553
+      ],
+      "measure": "内眦至鼻根或虹膜近缘，扣定位余量",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 648,
+      "conditions": {
+        "oblique": {
+          "at100": 2.79,
+          "radius": 0.1451,
+          "n": 110
+        }
+      }
+    },
+    "eye.outer": {
+      "base": 5,
+      "at100": 3.18,
+      "basis": "E",
+      "radius": 0.17071,
+      "p10p90": [
+        0.12547,
+        0.20733
+      ],
+      "measure": "外眦至颞侧或虹膜近缘，扣定位余量",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 648,
+      "conditions": {
+        "smiling": {
+          "at100": 2.33,
+          "radius": 0.12514,
+          "n": 110
+        },
+        "uneven": {
+          "at100": 2.35,
+          "radius": 0.12633,
+          "n": 37
+        },
+        "eyeLow": {
+          "at100": 2.28,
+          "radius": 0.12256,
+          "n": 48
+        },
+        "eyeHigh": {
+          "at100": 2.42,
+          "radius": 0.13,
+          "n": 31
+        }
+      }
+    },
+    "nose.natural": {
+      "base": 14,
+      "at100": 14,
+      "basis": "D",
+      "radius": 0.02846,
+      "p10p90": [
+        0.02642,
+        0.03188
+      ],
+      "measure": "鼻背亮带与同侧鼻壁差",
+      "mode": "appearance",
+      "evidence": "local",
+      "train": 110,
+      "test": 32,
+      "images": 362,
+      "conditions": {
+        "uneven": {
+          "at100": 11.47,
+          "radius": 0.02846,
+          "n": 37
+        },
+        "noseLow": {
+          "at100": 14,
+          "radius": 0.02539,
+          "n": 35
+        }
+      }
+    },
+    "nose.upturned": {
+      "base": 4,
+      "at100": 2.55,
+      "basis": "D",
+      "radius": 0.05564,
+      "p10p90": [
+        0.03894,
+        0.0675
+      ],
+      "measure": "鼻尖至鼻下、鼻背的净距",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 648,
+      "conditions": {
+        "smiling": {
+          "at100": 1.62,
+          "radius": 0.0353,
+          "n": 110
+        },
+        "uneven": {
+          "at100": 1.78,
+          "radius": 0.03879,
+          "n": 37
+        },
+        "noseLow": {
+          "at100": 2.03,
+          "radius": 0.04428,
+          "n": 35
+        },
+        "noseHigh": {
+          "at100": 1.62,
+          "radius": 0.0354,
+          "n": 82
+        }
+      }
+    },
+    "nose.aquiline": {
+      "base": 3,
+      "at100": 3,
+      "basis": "鼻根尖弦长",
+      "radius": 0.34228,
+      "p10p90": [
+        0.30897,
+        0.35259
+      ],
+      "measure": "侧影鼻背中段至端点和可见突出量的较小值",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 73,
+      "test": 27,
+      "images": 197
+    },
+    "nose.size": {
+      "base": 6,
+      "at100": 6,
+      "basis": "D",
+      "radius": 0.08408,
+      "p10p90": [
+        0.06742,
+        0.09642
+      ],
+      "measure": "内眦至鼻根与鼻下至唇峰净距",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364,
+      "conditions": {
+        "smiling": {
+          "at100": 5.57,
+          "radius": 0.078,
+          "n": 110
+        },
+        "noseHigh": {
+          "at100": 5.58,
+          "radius": 0.07814,
+          "n": 82
+        }
+      }
+    },
+    "nose.ala": {
+      "base": 4,
+      "at100": 4,
+      "basis": "D",
+      "radius": 0.06324,
+      "p10p90": [
+        0.05871,
+        0.07085
+      ],
+      "measure": "翼侧至口角与鼻底外三分之一",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364,
+      "conditions": {
+        "noseLow": {
+          "at100": 3.57,
+          "radius": 0.05643,
+          "n": 35
+        }
+      }
+    },
+    "nose.bridge": {
+      "base": 10,
+      "at100": 10,
+      "basis": "D",
+      "radius": 0.10313,
+      "p10p90": [
+        0.09283,
+        0.11029
+      ],
+      "measure": "鼻梁旁双点为转折带代理，以内眦为界",
+      "mode": "motion",
+      "evidence": "proxy",
+      "train": 110,
+      "test": 32,
+      "images": 364
+    },
+    "nose.vertical": {
+      "base": 4,
+      "at100": 4,
+      "basis": "D",
+      "radius": 0.09435,
+      "p10p90": [
+        0.08291,
+        0.10796
+      ],
+      "measure": "鼻底至唇缘净距，保留人中",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 648,
+      "conditions": {
+        "smiling": {
+          "at100": 3.31,
+          "radius": 0.078,
+          "n": 110
+        },
+        "noseLow": {
+          "at100": 3.85,
+          "radius": 0.0907,
+          "n": 35
+        },
+        "noseHigh": {
+          "at100": 3.31,
+          "radius": 0.07814,
+          "n": 82
+        }
+      }
+    },
+    "nose.tip": {
+      "base": 9,
+      "at100": 9,
+      "basis": "D",
+      "radius": 0.03793,
+      "p10p90": [
+        0.03061,
+        0.04256
+      ],
+      "measure": "鼻尖至鼻底和鼻背转折",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364,
+      "conditions": {
+        "smiling": {
+          "at100": 8.38,
+          "radius": 0.0353,
+          "n": 110
+        },
+        "noseHigh": {
+          "at100": 8.4,
+          "radius": 0.0354,
+          "n": 82
+        }
+      }
+    },
+    "nose.root": {
+      "base": 16,
+      "at100": 16,
+      "basis": "D",
+      "radius": 0.02103,
+      "p10p90": [
+        0.01934,
+        0.02248
+      ],
+      "measure": "鼻根中轴与内眦旁鼻壁差",
+      "mode": "appearance",
+      "evidence": "local",
+      "train": 109,
+      "test": 32,
+      "images": 351,
+      "conditions": {
+        "uneven": {
+          "at100": 12.72,
+          "radius": 0.02103,
+          "n": 37
+        }
+      }
+    },
+    "brow.arched": {
+      "base": 6,
+      "at100": 4.97,
+      "basis": "眉首尾弦长",
+      "radius": 0.24544,
+      "p10p90": [
+        0.18637,
+        0.29918
+      ],
+      "measure": "眉峰至额上界和眼睑的可动段",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 648,
+      "conditions": {
+        "oblique": {
+          "at100": 4.19,
+          "radius": 0.21472,
+          "n": 110
+        }
+      }
+    },
+    "brow.willow": {
+      "base": 16,
+      "at100": 16,
+      "basis": "眉首尾弦长",
+      "radius": 0.04717,
+      "p10p90": [
+        0.045,
+        0.05076
+      ],
+      "measure": "半眉厚与眉眼净距",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 648,
+      "conditions": {
+        "oblique": {
+          "at100": 14.95,
+          "radius": 0.04407,
+          "n": 110
+        }
+      }
+    },
+    "brow.balanced": {
+      "base": 30,
+      "at100": 13.9,
+      "basis": "眉首尾弦长",
+      "radius": 0.09434,
+      "p10p90": [
+        0.09001,
+        0.10153
+      ],
+      "measure": "眉峰偏弦距离作拟合残差代理，眉厚内过渡",
+      "mode": "motion",
+      "evidence": "proxy",
+      "train": 110,
+      "test": 32,
+      "images": 648,
+      "conditions": {
+        "oblique": {
+          "at100": 12.99,
+          "radius": 0.08815,
+          "n": 110
+        },
+        "eyeHigh": {
+          "at100": 13.4,
+          "radius": 0.09434,
+          "n": 31
+        }
+      }
+    },
+    "brow.straight": {
+      "base": 5,
+      "at100": 4.32,
+      "basis": "眉首尾弦长",
+      "radius": 0.34623,
+      "p10p90": [
+        0.3088,
+        0.38153
+      ],
+      "measure": "眉尾至外眦与颞侧距离",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 648,
+      "conditions": {
+        "oblique": {
+          "at100": 4.1,
+          "radius": 0.32866,
+          "n": 110
+        }
+      }
+    },
+    "brow.thickness": {
+      "base": 18,
+      "at100": 17.63,
+      "basis": "眉首尾弦长",
+      "radius": 0.04717,
+      "p10p90": [
+        0.045,
+        0.05076
+      ],
+      "measure": "实测眉厚和眉下余量的一半",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 648,
+      "conditions": {
+        "oblique": {
+          "at100": 16.47,
+          "radius": 0.04407,
+          "n": 110
+        }
+      }
+    },
+    "brow.vertical": {
+      "base": 12,
+      "at100": 6.12,
+      "basis": "眉首尾弦长",
+      "radius": 0.09434,
+      "p10p90": [
+        0.09001,
+        0.10153
+      ],
+      "measure": "眉身厚度与眉眼净距",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 648,
+      "conditions": {
+        "oblique": {
+          "at100": 5.72,
+          "radius": 0.08815,
+          "n": 110
+        }
+      }
+    },
+    "brow.tilt": {
+      "base": 6,
+      "at100": 1.21,
+      "basis": "眉首尾弦长",
+      "radius": 0.09434,
+      "p10p90": [
+        0.09001,
+        0.10153
+      ],
+      "measure": "眉尾以一眉厚为限，避开外眦",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 648,
+      "conditions": {
+        "oblique": {
+          "at100": 1.13,
+          "radius": 0.08815,
+          "n": 110
+        }
+      }
+    },
+    "brow.peak": {
+      "base": 5,
+      "at100": 4.97,
+      "basis": "眉首尾弦长",
+      "radius": 0.24544,
+      "p10p90": [
+        0.18637,
+        0.29947
+      ],
+      "measure": "峰至首尾及睑缘可用距离",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 648,
+      "conditions": {
+        "oblique": {
+          "at100": 4.19,
+          "radius": 0.21472,
+          "n": 110
+        }
+      }
+    },
+    "brow.spacing": {
+      "base": 12,
+      "at100": 12,
+      "basis": "眉首尾弦长",
+      "radius": 0.22485,
+      "p10p90": [
+        0.21112,
+        0.25954
+      ],
+      "measure": "眉头至中线和眉身内三分之一",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 648,
+      "conditions": {
+        "oblique": {
+          "at100": 9.48,
+          "radius": 0.17766,
+          "n": 110
+        }
+      }
+    },
+    "brow.length": {
+      "base": 8,
+      "at100": 7.54,
+      "basis": "眉首尾弦长",
+      "radius": 0.34623,
+      "p10p90": [
+        0.3088,
+        0.38153
+      ],
+      "measure": "眉外侧至颞缘与眼尾距离",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 648,
+      "conditions": {
+        "oblique": {
+          "at100": 7.15,
+          "radius": 0.32866,
+          "n": 110
+        }
+      }
+    },
+    "lip.petal": {
+      "base": 10,
+      "at100": 10,
+      "basis": "L",
+      "radius": 0.10762,
+      "p10p90": [
+        0.08078,
+        0.1149
+      ],
+      "measure": "中央唇峰间半宽与上下净距",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364,
+      "conditions": {
+        "smiling": {
+          "at100": 9.17,
+          "radius": 0.09866,
+          "n": 110
+        },
+        "mouthHigh": {
+          "at100": 9.17,
+          "radius": 0.09865,
+          "n": 86
+        }
+      }
+    },
+    "lip.pout": {
+      "base": 14,
+      "at100": 11.19,
+      "basis": "L",
+      "radius": 0.11303,
+      "p10p90": [
+        0.08078,
+        0.13333
+      ],
+      "measure": "中央三分之一的半宽与唇缘外余量",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364,
+      "conditions": {
+        "smiling": {
+          "at100": 9.77,
+          "radius": 0.09866,
+          "n": 110
+        },
+        "mouthHigh": {
+          "at100": 9.89,
+          "radius": 0.09989,
+          "n": 86
+        }
+      }
+    },
+    "lip.full": {
+      "base": 15,
+      "at100": 11.19,
+      "basis": "L",
+      "radius": 0.11303,
+      "p10p90": [
+        0.08078,
+        0.14696
+      ],
+      "measure": "中央三分之二半宽和唇外净距",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364,
+      "conditions": {
+        "smiling": {
+          "at100": 9.77,
+          "radius": 0.09866,
+          "n": 110
+        },
+        "mouthHigh": {
+          "at100": 9.89,
+          "radius": 0.09989,
+          "n": 86
+        }
+      }
+    },
+    "lip.corners": {
+      "base": 4,
+      "at100": 4,
+      "basis": "L",
+      "radius": 0.2,
+      "p10p90": [
+        0.2,
+        0.2
+      ],
+      "measure": "口角到鼻翼和口裂外四分之一段",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364
+    },
+    "lip.plump": {
+      "base": 10,
+      "at100": 10,
+      "basis": "L",
+      "radius": 0.11303,
+      "p10p90": [
+        0.08078,
+        0.14696
+      ],
+      "measure": "人中与唇下沟净距，小者约束两唇",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364,
+      "conditions": {
+        "smiling": {
+          "at100": 8.73,
+          "radius": 0.09866,
+          "n": 110
+        },
+        "mouthHigh": {
+          "at100": 8.84,
+          "radius": 0.09989,
+          "n": 86
+        }
+      }
+    },
+    "lip.narrow": {
+      "base": 7,
+      "at100": 7,
+      "basis": "L",
+      "radius": 0.2,
+      "p10p90": [
+        0.2,
+        0.2
+      ],
+      "measure": "口角至外侧固定点和外四分之一段",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364
+    },
+    "mouth.dimension": {
+      "base": 16,
+      "at100": 16,
+      "basis": "L",
+      "radius": 0.03817,
+      "p10p90": [
+        0.03043,
+        0.04647
+      ],
+      "measure": "中央下唇与相邻唇红的亮度差",
+      "mode": "appearance",
+      "evidence": "local",
+      "train": 106,
+      "test": 32,
+      "images": 301,
+      "conditions": {
+        "smiling": {
+          "at100": 16,
+          "radius": 0.0329,
+          "n": 94
+        },
+        "mouthHigh": {
+          "at100": 16,
+          "radius": 0.03411,
+          "n": 75
+        }
+      }
+    },
+    "mouth.size": {
+      "base": 7,
+      "at100": 4.55,
+      "basis": "L",
+      "radius": 0.11303,
+      "p10p90": [
+        0.08078,
+        0.14696
+      ],
+      "measure": "口角和上下唇外侧的净距",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364,
+      "conditions": {
+        "smiling": {
+          "at100": 3.92,
+          "radius": 0.09866,
+          "n": 110
+        },
+        "mouthHigh": {
+          "at100": 3.95,
+          "radius": 0.09989,
+          "n": 86
+        }
+      }
+    },
+    "mouth.width": {
+      "base": 9,
+      "at100": 9,
+      "basis": "L",
+      "radius": 0.3687,
+      "p10p90": [
+        0.32053,
+        0.41995
+      ],
+      "measure": "两端至鼻翼、颌角间距",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364,
+      "conditions": {
+        "smiling": {
+          "at100": 7.38,
+          "radius": 0.30215,
+          "n": 110
+        },
+        "mouthHigh": {
+          "at100": 7.8,
+          "radius": 0.31934,
+          "n": 86
+        }
+      }
+    },
+    "mouth.vertical": {
+      "base": 3,
+      "at100": 1.86,
+      "basis": "H",
+      "radius": 0.09095,
+      "p10p90": [
+        0.07266,
+        0.10856
+      ],
+      "measure": "人中与唇下沟的较小净距",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 549,
+      "conditions": {
+        "smiling": {
+          "at100": 1.69,
+          "radius": 0.08809,
+          "n": 110
+        },
+        "uneven": {
+          "at100": 1.77,
+          "radius": 0.08668,
+          "n": 37
+        },
+        "mouthHigh": {
+          "at100": 1.69,
+          "radius": 0.08704,
+          "n": 86
+        }
+      }
+    },
+    "mouth.expression": {
+      "base": 5,
+      "at100": 5,
+      "basis": "L",
+      "radius": 0.29812,
+      "p10p90": [
+        0.27377,
+        0.3256
+      ],
+      "measure": "口角到唇峰或邻近鼻翼的过渡距离",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364,
+      "conditions": {
+        "smiling": {
+          "at100": 4.72,
+          "radius": 0.28154,
+          "n": 110
+        },
+        "mouthHigh": {
+          "at100": 4.73,
+          "radius": 0.28178,
+          "n": 86
+        }
+      }
+    },
+    "mouth.rotation": {
+      "base": 4,
+      "at100": 2.61,
+      "basis": "L",
+      "radius": 0.11303,
+      "p10p90": [
+        0.08078,
+        0.14696
+      ],
+      "measure": "半唇宽作转臂，上下缘最小净距",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364,
+      "conditions": {
+        "smiling": {
+          "at100": 2.24,
+          "radius": 0.09866,
+          "n": 110
+        },
+        "mouthHigh": {
+          "at100": 2.27,
+          "radius": 0.09989,
+          "n": 86
+        }
+      }
+    },
+    "mouth.smile": {
+      "base": 3.5,
+      "at100": 3.5,
+      "basis": "L",
+      "radius": 0.26,
+      "p10p90": [
+        0.26,
+        0.26
+      ],
+      "measure": "唇缝外段至口角，内侧 35% 保持",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364
+    },
+    "mouth.cupid": {
+      "base": 14,
+      "at100": 14,
+      "basis": "L",
+      "radius": 0.06275,
+      "p10p90": [
+        0.04301,
+        0.08862
+      ],
+      "measure": "唇峰至中谷距离与上唇厚扣定位余量",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 363,
+      "conditions": {
+        "smiling": {
+          "at100": 10.79,
+          "radius": 0.04835,
+          "n": 110
+        },
+        "uneven": {
+          "at100": 12.97,
+          "radius": 0.05813,
+          "n": 37
+        },
+        "mouthHigh": {
+          "at100": 10.54,
+          "radius": 0.04726,
+          "n": 86
+        }
+      }
+    },
+    "mouth.upper": {
+      "base": 15,
+      "at100": 10.06,
+      "basis": "L",
+      "radius": 0.07136,
+      "p10p90": [
+        0.04683,
+        0.12114
+      ],
+      "measure": "上唇红厚扣定位余量与人中净距",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 548,
+      "conditions": {
+        "smiling": {
+          "at100": 6.82,
+          "radius": 0.04835,
+          "n": 110
+        },
+        "uneven": {
+          "at100": 8.19,
+          "radius": 0.05813,
+          "n": 37
+        },
+        "mouthHigh": {
+          "at100": 6.66,
+          "radius": 0.04726,
+          "n": 86
+        }
+      }
+    },
+    "mouth.lower": {
+      "base": 16,
+      "at100": 10.31,
+      "basis": "L",
+      "radius": 0.10937,
+      "p10p90": [
+        0.0816,
+        0.13628
+      ],
+      "measure": "下唇红厚扣定位余量与唇下沟净距",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 549,
+      "conditions": {
+        "smiling": {
+          "at100": 8.06,
+          "radius": 0.08548,
+          "n": 110
+        },
+        "uneven": {
+          "at100": 9.44,
+          "radius": 0.10013,
+          "n": 37
+        },
+        "mouthHigh": {
+          "at100": 8.1,
+          "radius": 0.08595,
+          "n": 86
+        }
+      }
+    },
+    "finish.original": {
+      "base": 14,
+      "at100": 14,
+      "basis": "D",
+      "radius": 0.07953,
+      "p10p90": [
+        0.07554,
+        0.08408
+      ],
+      "measure": "颊内局部 Lab 残差",
+      "mode": "appearance",
+      "evidence": "local",
+      "train": 107,
+      "test": 32,
+      "images": 352
+    },
+    "finish.fresh": {
+      "base": 3,
+      "at100": 3,
+      "basis": "D",
+      "radius": 0.07947,
+      "p10p90": [
+        0.07565,
+        0.08403
+      ],
+      "measure": "受光颊面中调与高光余量",
+      "mode": "appearance",
+      "evidence": "local",
+      "train": 110,
+      "test": 32,
+      "images": 364
+    },
+    "finish.cream": {
+      "base": 30,
+      "at100": 17.93,
+      "basis": "D",
+      "radius": 0.07947,
+      "p10p90": [
+        0.07565,
+        0.08403
+      ],
+      "measure": "颊面中频均方根和高频占比",
+      "mode": "appearance",
+      "evidence": "local",
+      "train": 110,
+      "test": 32,
+      "images": 364,
+      "conditions": {
+        "uneven": {
+          "at100": 16.49,
+          "radius": 0.07947,
+          "n": 37
+        }
+      }
+    },
+    "finish.soft": {
+      "base": 38,
+      "at100": 20.38,
+      "basis": "D",
+      "radius": 0.0685,
+      "p10p90": [
+        0.06495,
+        0.07207
+      ],
+      "measure": "无器官颊区中频能量及细节占比",
+      "mode": "appearance",
+      "evidence": "local",
+      "train": 110,
+      "test": 32,
+      "images": 364,
+      "conditions": {
+        "uneven": {
+          "at100": 18.73,
+          "radius": 0.0685,
+          "n": 37
+        }
+      }
+    },
+    "finish.satin": {
+      "base": 28,
+      "at100": 28,
+      "basis": "D",
+      "radius": 0.00411,
+      "p10p90": [
+        0.00273,
+        0.00614
+      ],
+      "measure": "额头细颗粒的亮残差与半宽",
+      "mode": "appearance",
+      "evidence": "local",
+      "train": 110,
+      "test": 32,
+      "images": 332,
+      "conditions": {
+        "smiling": {
+          "at100": 28,
+          "radius": 0.00398,
+          "n": 104
+        }
+      }
+    },
+    "finish.bare": {
+      "base": 22,
+      "at100": 22,
+      "basis": "D",
+      "radius": 0.07953,
+      "p10p90": [
+        0.07554,
+        0.08408
+      ],
+      "measure": "颊内色度不均，未标注化妆",
+      "mode": "appearance",
+      "evidence": "proxy",
+      "train": 107,
+      "test": 32,
+      "images": 352
+    },
+    "finish.body": {
+      "base": 25,
+      "at100": 25,
+      "basis": "S",
+      "radius": 0.10983,
+      "p10p90": [
+        0.08157,
+        0.16579
+      ],
+      "measure": "可见肢段肤区中频相对细节底噪",
+      "mode": "appearance",
+      "evidence": "local",
+      "train": 145,
+      "test": 53,
+      "images": 198,
+      "conditions": {
+        "body_turn": {
+          "at100": 22.96,
+          "radius": 0.10983,
+          "n": 40
+        }
+      }
+    },
+    "finish.dewy": {
+      "base": 20,
+      "at100": 20,
+      "basis": "D",
+      "radius": 0.04412,
+      "p10p90": [
+        0.03626,
+        0.05088
+      ],
+      "measure": "颊面低频连续亮带与同侧中调的差值",
+      "mode": "appearance",
+      "evidence": "local",
+      "train": 110,
+      "test": 32,
+      "images": 364,
+      "conditions": {
+        "smiling": {
+          "at100": 20,
+          "radius": 0.04219,
+          "n": 110
+        }
+      }
+    },
+    "finish.matte": {
+      "base": 38,
+      "at100": 37.27,
+      "basis": "D",
+      "radius": 0.01862,
+      "p10p90": [
+        0.01564,
+        0.02148
+      ],
+      "measure": "鼻面高亮连通域与同面中调差",
+      "mode": "appearance",
+      "evidence": "local",
+      "train": 110,
+      "test": 32,
+      "images": 364
+    },
+    "finish.blush": {
+      "base": 4,
+      "at100": 3.35,
+      "basis": "D",
+      "radius": 0.07953,
+      "p10p90": [
+        0.07554,
+        0.08408
+      ],
+      "measure": "颊峰红绿分位宽与可用颊面",
+      "mode": "appearance",
+      "evidence": "local",
+      "train": 107,
+      "test": 32,
+      "images": 352
+    },
+    "finish.bronze": {
+      "base": 5,
+      "at100": 5,
+      "basis": "D",
+      "radius": 0.07947,
+      "p10p90": [
+        0.07565,
+        0.08403
+      ],
+      "measure": "颊面中调与暗部余量，脸部代理",
+      "mode": "appearance",
+      "evidence": "proxy",
+      "train": 110,
+      "test": 32,
+      "images": 364
+    },
+    "skin.smooth": {
+      "base": 35,
+      "at100": 19.16,
+      "basis": "D",
+      "radius": 0.07947,
+      "p10p90": [
+        0.07565,
+        0.08403
+      ],
+      "measure": "同一颊区实测中频与高频细节比",
+      "mode": "appearance",
+      "evidence": "local",
+      "train": 110,
+      "test": 32,
+      "images": 364,
+      "conditions": {
+        "uneven": {
+          "at100": 17.61,
+          "radius": 0.07947,
+          "n": 37
+        }
+      }
+    },
+    "skin.texture": {
+      "base": 18,
+      "at100": 17.97,
+      "basis": "D",
+      "radius": 0.07947,
+      "p10p90": [
+        0.07565,
+        0.08403
+      ],
+      "measure": "颊面高频起伏与中频能量",
+      "mode": "appearance",
+      "evidence": "local",
+      "train": 110,
+      "test": 32,
+      "images": 364,
+      "conditions": {
+        "smiling": {
+          "at100": 17.38,
+          "radius": 0.07901,
+          "n": 110
+        },
+        "uneven": {
+          "at100": 15.58,
+          "radius": 0.07947,
+          "n": 37
+        }
+      }
+    },
+    "skin.glare": {
+      "base": 45,
+      "at100": 38.36,
+      "basis": "D",
+      "radius": 0.00839,
+      "p10p90": [
+        0.00684,
+        0.01154
+      ],
+      "measure": "鼻尖未剪切孤立反光连通域半宽",
+      "mode": "appearance",
+      "evidence": "local",
+      "train": 110,
+      "test": 32,
+      "images": 362,
+      "conditions": {
+        "smiling": {
+          "at100": 38.36,
+          "radius": 0.00813,
+          "n": 110
+        },
+        "uneven": {
+          "at100": 38.36,
+          "radius": 0.00797,
+          "n": 37
+        }
+      }
+    },
+    "tone.rose": {
+      "base": 3,
+      "at100": 2.47,
+      "basis": "D",
+      "radius": 0.07953,
+      "p10p90": [
+        0.07554,
+        0.08408
+      ],
+      "measure": "两颊局部红绿分位宽",
+      "mode": "appearance",
+      "evidence": "local",
+      "train": 107,
+      "test": 32,
+      "images": 352
+    },
+    "tone.cool": {
+      "base": 4,
+      "at100": 2.38,
+      "basis": "D",
+      "radius": 0.07953,
+      "p10p90": [
+        0.07554,
+        0.08408
+      ],
+      "measure": "黄蓝分位宽及原有暖色余量",
+      "mode": "appearance",
+      "evidence": "local",
+      "train": 107,
+      "test": 32,
+      "images": 352
+    },
+    "tone.warm": {
+      "base": 3,
+      "at100": 2.53,
+      "basis": "D",
+      "radius": 0.07953,
+      "p10p90": [
+        0.07554,
+        0.08408
+      ],
+      "measure": "两颊局部黄蓝分位宽",
+      "mode": "appearance",
+      "evidence": "local",
+      "train": 107,
+      "test": 32,
+      "images": 352
+    },
+    "tone.wheat": {
+      "base": 4,
+      "at100": 4,
+      "basis": "D",
+      "radius": 0.07947,
+      "p10p90": [
+        0.07565,
+        0.08403
+      ],
+      "measure": "颊区明度跨度，未推断衣服内肤色",
+      "mode": "appearance",
+      "evidence": "proxy",
+      "train": 110,
+      "test": 32,
+      "images": 364
+    },
+    "tone.tan": {
+      "base": 8,
+      "at100": 8,
+      "basis": "D",
+      "radius": 0.07947,
+      "p10p90": [
+        0.07565,
+        0.08403
+      ],
+      "measure": "中调至暗部的余量，脸部代理",
+      "mode": "appearance",
+      "evidence": "proxy",
+      "train": 110,
+      "test": 32,
+      "images": 364
+    },
+    "tone.even": {
+      "base": 45,
+      "at100": 45,
+      "basis": "D",
+      "radius": 0.07845,
+      "p10p90": [
+        0.07508,
+        0.08342
+      ],
+      "measure": "亮度相近两颊的色度差",
+      "mode": "appearance",
+      "evidence": "proxy",
+      "train": 82,
+      "test": 24,
+      "images": 187
+    },
+    "retouch.fold_shadow": {
+      "base": 40,
+      "at100": 37.03,
+      "basis": "D",
+      "radius": 0.03283,
+      "p10p90": [
+        0.02456,
+        0.0426
+      ],
+      "measure": "鼻唇沟宽暗带",
+      "mode": "appearance",
+      "evidence": "proxy",
+      "train": 110,
+      "test": 32,
+      "images": 364,
+      "conditions": {
+        "smiling": {
+          "at100": 35.8,
+          "radius": 0.03008,
+          "n": 110
+        },
+        "uneven": {
+          "at100": 36.64,
+          "radius": 0.02846,
+          "n": 37
+        }
+      }
+    },
+    "retouch.spots": {
+      "base": 100,
+      "at100": 43.85,
+      "basis": "D",
+      "radius": 0.00416,
+      "p10p90": [
+        0.00295,
+        0.00597
+      ],
+      "measure": "孤立暗斑候选半宽与周边残差，未区分痣或痘",
+      "mode": "appearance",
+      "evidence": "proxy",
+      "train": 110,
+      "test": 32,
+      "images": 335,
+      "conditions": {
+        "uneven": {
+          "at100": 35.9,
+          "radius": 0.00416,
+          "n": 35
+        }
+      }
+    },
+    "retouch.brighten": {
+      "base": 6,
+      "at100": 6,
+      "basis": "D",
+      "radius": 0.07947,
+      "p10p90": [
+        0.07565,
+        0.08403
+      ],
+      "measure": "颊区中调与未剪切高光的明度余量",
+      "mode": "appearance",
+      "evidence": "local",
+      "train": 110,
+      "test": 32,
+      "images": 364
+    },
+    "retouch.under_eye": {
+      "base": 45,
+      "at100": 45,
+      "basis": "E",
+      "radius": 0.184,
+      "p10p90": [
+        0.184,
+        0.184
+      ],
+      "measure": "下睑至同侧颊面 Lab 差",
+      "mode": "appearance",
+      "evidence": "proxy",
+      "train": 78,
+      "test": 19,
+      "images": 235,
+      "conditions": {
+        "uneven": {
+          "at100": 43.52,
+          "radius": 0.184,
+          "n": 36
+        }
+      }
+    },
+    "retouch.eyes": {
+      "base": 15,
+      "at100": 15,
+      "basis": "E",
+      "radius": 0.11657,
+      "p10p90": [
+        0.09739,
+        0.12903
+      ],
+      "measure": "睑裂内虹膜亮暗分位差",
+      "mode": "appearance",
+      "evidence": "proxy",
+      "train": 110,
+      "test": 32,
+      "images": 360,
+      "conditions": {
+        "smiling": {
+          "at100": 15,
+          "radius": 0.10903,
+          "n": 109
+        },
+        "eyeLow": {
+          "at100": 15,
+          "radius": 0.10677,
+          "n": 48
+        }
+      }
+    },
+    "retouch.teeth": {
+      "base": 40,
+      "at100": 34.53,
+      "basis": "L",
+      "radius": 0.04988,
+      "p10p90": [
+        0.03229,
+        0.07762
+      ],
+      "measure": "口腔内亮低红度候选牙面，白点以中性零值代理",
+      "mode": "appearance",
+      "evidence": "proxy",
+      "train": 48,
+      "test": 14,
+      "images": 65,
+      "conditions": {
+        "smiling": {
+          "at100": 33.04,
+          "radius": 0.04988,
+          "n": 47
+        }
+      }
+    },
+    "lines.all": {
+      "base": 30,
+      "at100": 6.17,
+      "basis": "D",
+      "radius": 0.00616,
+      "p10p90": [
+        0.00498,
+        0.00771
+      ],
+      "measure": "额区代表纹路的窄带残差",
+      "mode": "appearance",
+      "evidence": "proxy",
+      "train": 105,
+      "test": 32,
+      "images": 289,
+      "conditions": {
+        "smiling": {
+          "at100": 5.77,
+          "radius": 0.00604,
+          "n": 81
+        },
+        "uneven": {
+          "at100": 2.65,
+          "radius": 0.00616,
+          "n": 33
+        }
+      }
+    },
+    "lines.nasolabial": {
+      "base": 38,
+      "at100": 13.2,
+      "basis": "D",
+      "radius": 0.00631,
+      "p10p90": [
+        0.00401,
+        0.01048
+      ],
+      "measure": "鼻唇沟窄线，与宽带分离",
+      "mode": "appearance",
+      "evidence": "proxy",
+      "train": 110,
+      "test": 32,
+      "images": 342,
+      "conditions": {
+        "smiling": {
+          "at100": 10.2,
+          "radius": 0.00631,
+          "n": 102
+        },
+        "uneven": {
+          "at100": 7.23,
+          "radius": 0.00631,
+          "n": 37
+        }
+      }
+    },
+    "lines.neck": {
+      "base": 40,
+      "at100": 10.59,
+      "basis": "D",
+      "radius": 0.00791,
+      "p10p90": [
+        0.00551,
+        0.01358
+      ],
+      "measure": "颏下颈部暗纹候选",
+      "mode": "appearance",
+      "evidence": "proxy",
+      "train": 107,
+      "test": 32,
+      "images": 298,
+      "conditions": {
+        "smiling": {
+          "at100": 10.47,
+          "radius": 0.00744,
+          "n": 90
+        },
+        "uneven": {
+          "at100": 4.81,
+          "radius": 0.00791,
+          "n": 34
+        }
+      }
+    },
+    "lines.eye": {
+      "base": 32,
+      "at100": 32,
+      "basis": "E",
+      "radius": 0.0833,
+      "p10p90": [
+        0.05956,
+        0.11411
+      ],
+      "measure": "外眼角短纹候选",
+      "mode": "appearance",
+      "evidence": "proxy",
+      "train": 110,
+      "test": 32,
+      "images": 363,
+      "conditions": {
+        "uneven": {
+          "at100": 29.1,
+          "radius": 0.0833,
+          "n": 37
+        }
+      }
+    },
+    "lines.lip": {
+      "base": 32,
+      "at100": 22.38,
+      "basis": "L",
+      "radius": 0.01176,
+      "p10p90": [
+        0.00885,
+        0.01594
+      ],
+      "measure": "下唇红内纵纹候选",
+      "mode": "appearance",
+      "evidence": "proxy",
+      "train": 110,
+      "test": 31,
+      "images": 342,
+      "conditions": {
+        "smiling": {
+          "at100": 16.48,
+          "radius": 0.01026,
+          "n": 107
+        },
+        "mouthHigh": {
+          "at100": 16.94,
+          "radius": 0.0104,
+          "n": 85
+        }
+      }
+    },
+    "lines.forehead": {
+      "base": 40,
+      "at100": 6.91,
+      "basis": "D",
+      "radius": 0.00602,
+      "p10p90": [
+        0.0047,
+        0.00771
+      ],
+      "measure": "横向额纹暗线候选",
+      "mode": "appearance",
+      "evidence": "proxy",
+      "train": 101,
+      "test": 32,
+      "images": 270,
+      "conditions": {
+        "smiling": {
+          "at100": 5.55,
+          "radius": 0.00602,
+          "n": 75
+        },
+        "uneven": {
+          "at100": 4.05,
+          "radius": 0.00602,
+          "n": 30
+        }
+      }
+    },
+    "volume.all": {
+      "base": 24,
+      "at100": 24,
+      "basis": "E",
+      "radius": 0.11698,
+      "p10p90": [
+        0.10159,
+        0.14622
+      ],
+      "measure": "眶下凹面代表区",
+      "mode": "appearance",
+      "evidence": "proxy",
+      "train": 110,
+      "test": 32,
+      "images": 364,
+      "conditions": {
+        "uneven": {
+          "at100": 24,
+          "radius": 0.11194,
+          "n": 37
+        }
+      }
+    },
+    "volume.mid": {
+      "base": 28,
+      "at100": 28,
+      "basis": "D",
+      "radius": 0.04095,
+      "p10p90": [
+        0.02656,
+        0.05462
+      ],
+      "measure": "眶下至颊峰低频落差",
+      "mode": "appearance",
+      "evidence": "proxy",
+      "train": 110,
+      "test": 32,
+      "images": 356,
+      "conditions": {
+        "uneven": {
+          "at100": 28,
+          "radius": 0.03057,
+          "n": 37
+        }
+      }
+    },
+    "volume.eye": {
+      "base": 25,
+      "at100": 25,
+      "basis": "E",
+      "radius": 0.10215,
+      "p10p90": [
+        0.09001,
+        0.12327
+      ],
+      "measure": "眶下外沿低频落差",
+      "mode": "appearance",
+      "evidence": "proxy",
+      "train": 110,
+      "test": 32,
+      "images": 364,
+      "conditions": {
+        "eyeLow": {
+          "at100": 25,
+          "radius": 0.09897,
+          "n": 48
+        }
+      }
+    },
+    "volume.nasolabial": {
+      "base": 25,
+      "at100": 25,
+      "basis": "D",
+      "radius": 0.03215,
+      "p10p90": [
+        0.02565,
+        0.03856
+      ],
+      "measure": "沟外颊面低频坡度代理",
+      "mode": "appearance",
+      "evidence": "proxy",
+      "train": 110,
+      "test": 32,
+      "images": 350,
+      "conditions": {
+        "smiling": {
+          "at100": 25,
+          "radius": 0.03107,
+          "n": 110
+        },
+        "uneven": {
+          "at100": 25,
+          "radius": 0.02952,
+          "n": 37
+        }
+      }
+    },
+    "volume.forehead": {
+      "base": 24,
+      "at100": 24,
+      "basis": "D",
+      "radius": 0.07318,
+      "p10p90": [
+        0.06418,
+        0.07813
+      ],
+      "measure": "额部宽暗带至同额面中位数",
+      "mode": "appearance",
+      "evidence": "proxy",
+      "train": 110,
+      "test": 32,
+      "images": 361
+    },
+    "volume.corners": {
+      "base": 24,
+      "at100": 24,
+      "basis": "L",
+      "radius": 0.05084,
+      "p10p90": [
+        0.0413,
+        0.06291
+      ],
+      "measure": "口角外下方凹面",
+      "mode": "appearance",
+      "evidence": "proxy",
+      "train": 110,
+      "test": 31,
+      "images": 360,
+      "conditions": {
+        "mouthHigh": {
+          "at100": 24,
+          "radius": 0.04922,
+          "n": 86
+        }
+      }
+    },
+    "volume.chin": {
+      "base": 22,
+      "at100": 22,
+      "basis": "D",
+      "radius": 0.02543,
+      "p10p90": [
+        0.01779,
+        0.03663
+      ],
+      "measure": "颏垫两侧过渡带",
+      "mode": "appearance",
+      "evidence": "proxy",
+      "train": 110,
+      "test": 32,
+      "images": 363,
+      "conditions": {
+        "smiling": {
+          "at100": 22,
+          "radius": 0.0237,
+          "n": 109
+        }
+      }
+    },
+    "volume.nose_side": {
+      "base": 22,
+      "at100": 22,
+      "basis": "D",
+      "radius": 0.01995,
+      "p10p90": [
+        0.01653,
+        0.02887
+      ],
+      "measure": "翼旁凹带和颊面延拓差",
+      "mode": "appearance",
+      "evidence": "proxy",
+      "train": 110,
+      "test": 32,
+      "images": 359,
+      "conditions": {
+        "uneven": {
+          "at100": 22,
+          "radius": 0.01827,
+          "n": 37
+        }
+      }
+    },
+    "lift.all": {
+      "base": 2,
+      "at100": 2,
+      "basis": "D",
+      "radius": 0.14286,
+      "p10p90": [
+        0.12506,
+        0.15421
+      ],
+      "measure": "多区主锚至邻近固定线的较短净距",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364,
+      "conditions": {
+        "smiling": {
+          "at100": 1.89,
+          "radius": 0.13506,
+          "n": 110
+        }
+      }
+    },
+    "lift.eye": {
+      "base": 5,
+      "at100": 5,
+      "basis": "E",
+      "radius": 0.30769,
+      "p10p90": [
+        0.27079,
+        0.34731
+      ],
+      "measure": "眼尾与眉尾、颞缘之间的半带",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 648,
+      "conditions": {
+        "smiling": {
+          "at100": 4.72,
+          "radius": 0.29045,
+          "n": 110
+        },
+        "uneven": {
+          "at100": 4.65,
+          "radius": 0.28619,
+          "n": 37
+        },
+        "eyeHigh": {
+          "at100": 4.46,
+          "radius": 0.27471,
+          "n": 31
+        }
+      }
+    },
+    "lift.mid": {
+      "base": 4,
+      "at100": 4,
+      "basis": "D",
+      "radius": 0.19451,
+      "p10p90": [
+        0.18407,
+        0.20436
+      ],
+      "measure": "颊峰至下睑和口角距离",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364,
+      "conditions": {
+        "heightLow": {
+          "at100": 3.87,
+          "radius": 0.18804,
+          "n": 36
+        }
+      }
+    },
+    "lift.forehead": {
+      "base": 3,
+      "at100": 3,
+      "basis": "D",
+      "radius": 0.08235,
+      "p10p90": [
+        0.06414,
+        0.10563
+      ],
+      "measure": "眉上带到发际与眼睑的较短距离",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 109,
+      "test": 31,
+      "images": 356,
+      "conditions": {
+        "uneven": {
+          "at100": 2.87,
+          "radius": 0.07889,
+          "n": 36
+        }
+      }
+    },
+    "lift.jaw": {
+      "base": 4,
+      "at100": 3.63,
+      "basis": "J",
+      "radius": 0.10486,
+      "p10p90": [
+        0.09699,
+        0.11355
+      ],
+      "measure": "颌缘至颏底、口角与邻段弧的余量",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364,
+      "conditions": {
+        "jawHigh": {
+          "at100": 3.48,
+          "radius": 0.1005,
+          "n": 37
+        }
+      }
+    },
+    "lift.mouth": {
+      "base": 4,
+      "at100": 3.78,
+      "basis": "L",
+      "radius": 0.18435,
+      "p10p90": [
+        0.16027,
+        0.20997
+      ],
+      "measure": "口角外侧至固定邻区的半距",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 110,
+      "test": 32,
+      "images": 364,
+      "conditions": {
+        "smiling": {
+          "at100": 3.1,
+          "radius": 0.15107,
+          "n": 110
+        },
+        "mouthHigh": {
+          "at100": 3.27,
+          "radius": 0.15967,
+          "n": 86
+        }
+      }
+    },
+    "figure.classic": {
+      "base": 4,
+      "at100": 4,
+      "basis": "T",
+      "radius": 0.17546,
+      "p10p90": [
+        0.13677,
+        0.23274
+      ],
+      "measure": "腰胯过渡处至躯干中轴和上下界",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 206,
+      "test": 77,
+      "images": 283,
+      "conditions": {
+        "body_turn": {
+          "at100": 3.53,
+          "radius": 0.15466,
+          "n": 44
+        }
+      }
+    },
+    "figure.natural": {
+      "base": 1.8,
+      "at100": 1.8,
+      "basis": "T",
+      "radius": 0.17028,
+      "p10p90": [
+        0.14336,
+        0.19781
+      ],
+      "measure": "腰侧局部外缘至邻近腰胯弧",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 206,
+      "test": 77,
+      "images": 283,
+      "conditions": {
+        "body_turn": {
+          "at100": 1.63,
+          "radius": 0.15398,
+          "n": 44
+        }
+      }
+    },
+    "figure.slender": {
+      "base": 6,
+      "at100": 6,
+      "basis": "T",
+      "radius": 0.06814,
+      "p10p90": [
+        0.05614,
+        0.08366
+      ],
+      "measure": "臂腿腰平均半宽和最窄肢段的半宽",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 58,
+      "test": 23,
+      "images": 81
+    },
+    "figure.hourglass": {
+      "base": 8,
+      "at100": 8,
+      "basis": "T",
+      "radius": 0.2,
+      "p10p90": [
+        0.16867,
+        0.2
+      ],
+      "measure": "固定胯宽时，腰侧至腰胯过渡带",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 206,
+      "test": 77,
+      "images": 283,
+      "conditions": {
+        "body_turn": {
+          "at100": 7.33,
+          "radius": 0.18329,
+          "n": 44
+        }
+      }
+    },
+    "figure.posture": {
+      "base": 3,
+      "at100": 3,
+      "basis": "T",
+      "radius": 0.25436,
+      "p10p90": [
+        0.2003,
+        0.27731
+      ],
+      "measure": "髋至肩中点转臂与腰髋衔接余量",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 150,
+      "test": 57,
+      "images": 207,
+      "conditions": {
+        "body_turn": {
+          "at100": 2.44,
+          "radius": 0.20705,
+          "n": 35
+        }
+      }
+    },
+    "figure.definition": {
+      "base": 16,
+      "at100": 16,
+      "basis": "S",
+      "radius": 0.10983,
+      "p10p90": [
+        0.08157,
+        0.16579
+      ],
+      "measure": "裸露肢段受光与暗部的分位反差，非肌肉标注",
+      "mode": "appearance",
+      "evidence": "proxy",
+      "train": 145,
+      "test": 53,
+      "images": 198
+    },
+    "figure.lean": {
+      "base": 7,
+      "at100": 5.99,
+      "basis": "T",
+      "radius": 0.1316,
+      "p10p90": [
+        0.10257,
+        0.17455
+      ],
+      "measure": "腰胯较宽截面到内侧固定区",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 206,
+      "test": 77,
+      "images": 283,
+      "conditions": {
+        "body_turn": {
+          "at100": 5.28,
+          "radius": 0.116,
+          "n": 44
+        }
+      }
+    },
+    "proportion.balance": {
+      "base": 4,
+      "at100": 1.55,
+      "basis": "T",
+      "radius": 0.12116,
+      "p10p90": [
+        0.09636,
+        0.13127
+      ],
+      "measure": "头脚齐全时的分段长及相邻躯干余量",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 123,
+      "test": 48,
+      "images": 171,
+      "conditions": {
+        "body_turn": {
+          "at100": 1.27,
+          "radius": 0.09938,
+          "n": 29
+        }
+      }
+    },
+    "proportion.head_shoulders": {
+      "base": 5,
+      "at100": 5,
+      "basis": "S",
+      "radius": 0.22551,
+      "p10p90": [
+        0.16724,
+        0.27891
+      ],
+      "measure": "含发耳头宽相对肩宽，固定肩宽时的颈部余量",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 234,
+      "test": 88,
+      "images": 322
+    },
+    "proportion.legs": {
+      "base": 4,
+      "at100": 2.01,
+      "basis": "T",
+      "radius": 0.15145,
+      "p10p90": [
+        0.12045,
+        0.16408
+      ],
+      "measure": "以头顶至足底总高固定，髋踝投影跨度与腰胯补偿区",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 123,
+      "test": 48,
+      "images": 171,
+      "conditions": {
+        "body_turn": {
+          "at100": 1.65,
+          "radius": 0.12423,
+          "n": 29
+        }
+      }
+    },
+    "proportion.waist_hip": {
+      "base": 7,
+      "at100": 7,
+      "basis": "T",
+      "radius": 0.17546,
+      "p10p90": [
+        0.13677,
+        0.2
+      ],
+      "measure": "最窄腰截面至胯上段，固定胯宽",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 206,
+      "test": 77,
+      "images": 283,
+      "conditions": {
+        "body_turn": {
+          "at100": 6.17,
+          "radius": 0.15466,
+          "n": 44
+        }
+      }
+    },
+    "body.torso": {
+      "base": 6,
+      "at100": 6,
+      "basis": "T",
+      "radius": 0.26319,
+      "p10p90": [
+        0.20515,
+        0.28
+      ],
+      "measure": "腰胯多个实测横截面均宽和最窄截面",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 206,
+      "test": 77,
+      "images": 283,
+      "conditions": {
+        "body_turn": {
+          "at100": 5.29,
+          "radius": 0.23199,
+          "n": 44
+        }
+      }
+    },
+    "body.leg_width": {
+      "base": 7,
+      "at100": 7,
+      "basis": "S",
+      "radius": 0.15325,
+      "p10p90": [
+        0.12163,
+        0.19574
+      ],
+      "measure": "髋膝踝之间可分离的单腿截面",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 134,
+      "test": 53,
+      "images": 187
+    },
+    "body.leg_length": {
+      "base": 6,
+      "at100": 4.09,
+      "basis": "T",
+      "radius": 0.29845,
+      "p10p90": [
+        0.25784,
+        0.33542
+      ],
+      "measure": "髋膝踝分段总长，髋上和膝间可过渡段",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 150,
+      "test": 57,
+      "images": 207
+    },
+    "body.chest": {
+      "base": 5,
+      "at100": 5,
+      "basis": "T",
+      "radius": 0.112,
+      "p10p90": [
+        0.10912,
+        0.112
+      ],
+      "measure": "上躯干衣料投影宽和领口腋下缓冲，不估计衣物下形状",
+      "mode": "motion",
+      "evidence": "proxy",
+      "train": 120,
+      "test": 53,
+      "images": 173
+    },
+    "body.neck": {
+      "base": 6,
+      "at100": 6,
+      "basis": "S",
+      "radius": 0.26187,
+      "p10p90": [
+        0.19818,
+        0.33009
+      ],
+      "measure": "颏底到肩中点，受肩带过渡段约束",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 293,
+      "test": 104,
+      "images": 397
+    },
+    "body.waist": {
+      "base": 8,
+      "at100": 8,
+      "basis": "T",
+      "radius": 0.2,
+      "p10p90": [
+        0.2,
+        0.2
+      ],
+      "measure": "躯干中段最窄截面到侧缘和胯上界",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 206,
+      "test": 77,
+      "images": 283
+    },
+    "body.arm": {
+      "base": 7,
+      "at100": 7,
+      "basis": "S",
+      "radius": 0.11013,
+      "p10p90": [
+        0.08959,
+        0.13486
+      ],
+      "measure": "非粘连上臂截面半宽与可见肢段长度",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 144,
+      "test": 48,
+      "images": 192
+    },
+    "body.hips": {
+      "base": 3,
+      "at100": 3,
+      "basis": "T",
+      "radius": 0.168,
+      "p10p90": [
+        0.14336,
+        0.168
+      ],
+      "measure": "髋高截面四分之一宽与腰胯过渡段",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 206,
+      "test": 77,
+      "images": 283,
+      "conditions": {
+        "body_turn": {
+          "at100": 2.75,
+          "radius": 0.15398,
+          "n": 44
+        }
+      }
+    },
+    "body.shoulder_width": {
+      "base": 6,
+      "at100": 6,
+      "basis": "S",
+      "radius": 0.23246,
+      "p10p90": [
+        0.19488,
+        0.26353
+      ],
+      "measure": "上臂近端至肘部的过渡带与画边",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 261,
+      "test": 88,
+      "images": 349
+    },
+    "body.square": {
+      "base": 5,
+      "at100": 5,
+      "basis": "S",
+      "radius": 0.144,
+      "p10p90": [
+        0.144,
+        0.144
+      ],
+      "measure": "肩颈上缘斜率的角度导数，肩端和上臂渐隐",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 161,
+      "test": 57,
+      "images": 218
+    },
+    "body.waist_curve": {
+      "base": 3,
+      "at100": 3,
+      "basis": "T",
+      "radius": 0.16,
+      "p10p90": [
+        0.13677,
+        0.16
+      ],
+      "measure": "最窄腰截面与上下曲线短段，按单侧",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 206,
+      "test": 77,
+      "images": 283,
+      "conditions": {
+        "body_turn": {
+          "at100": 2.9,
+          "radius": 0.15466,
+          "n": 44
+        }
+      }
+    },
+    "body.relax_shoulders": {
+      "base": 2.5,
+      "at100": 2.5,
+      "basis": "S",
+      "radius": 0.168,
+      "p10p90": [
+        0.16704,
+        0.168
+      ],
+      "measure": "肩端至颈根段与上臂近端",
+      "mode": "motion",
+      "evidence": "projection",
+      "train": 261,
+      "test": 88,
+      "images": 349
+    }
+  }
+}

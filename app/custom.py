@@ -169,7 +169,7 @@ class WorkerPool:
             self._changed.notify_all()
             return worker
 
-    def render(self, img, op, document):
+    def render(self, img, op, document, *, preview_key=None):
         space = op.get('colorSpace','srgb')
         if space not in ('srgb','linear-rec2020'):
             raise ValueError('扩展颜色空间无效')
@@ -180,7 +180,15 @@ class WorkerPool:
         worker = self._acquire(key)
         success = False
         try:
-            result = worker.render(img, op['params'])
+            # Acquire first, even on a hit, to check the operation file. Only
+            # an immutable, bounded preview before a downstream slider qualifies.
+            if preview_key is not None and getattr(worker,'last_key',None)==preview_key:
+                result = worker.last_preview.copy()
+            else:
+                result = worker.render(img, op['params'])
+                if preview_key is not None:
+                    worker.last_preview = result.copy()
+                    worker.last_key = preview_key
             success = True
         finally:
             with self._changed:

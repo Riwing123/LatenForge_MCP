@@ -21,7 +21,7 @@ def temporary_studio():
         key=ROOT/'.runtime'/f'agent-{port}.key'
         assert not key.exists()
         env=dict(os.environ,PHOTOCORE_PROJECT=str(project),PHOTOCORE_PORT=str(port),PHOTOCORE_AUTO_UI='0')
-        server=subprocess.Popen([ROOT/'.venv/Scripts/python.exe','-m','app.server'],cwd=ROOT,env=env,
+        server=subprocess.Popen([ROOT/'.venv/Scripts/python.exe','-m','scripts.qa_studio'],cwd=ROOT,env=env,stdin=subprocess.PIPE,
             creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         try:
             client=Studio(port,thread='')
@@ -37,6 +37,25 @@ def temporary_studio():
             else:raise TimeoutError('Test server not ready')
             yield root,client
         finally:
-            server.terminate()
-            server.wait(timeout=10)
+            # Let FastAPI close its RT and custom workers before TemporaryDirectory
+            # reclaims their mapped files and working directories on Windows.
+            server.stdin.close()
+            try:server.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                server.terminate()
+                server.wait(timeout=10)
             key.unlink(missing_ok=True)
+
+
+if __name__=='__main__':
+    import sys,threading,uvicorn
+    from app.server import app,PORT,APIKEY,keyfile
+    assert PORT!=7926 and not keyfile.exists()
+    keyfile.write_text(APIKEY)
+    service=uvicorn.Server(uvicorn.Config(app,host='127.0.0.1',port=PORT,access_log=False,
+                                        proxy_headers=False,timeout_graceful_shutdown=3))
+    def shutdown_on_eof():
+        sys.stdin.buffer.read()
+        service.should_exit=True
+    threading.Thread(target=shutdown_on_eof,daemon=True).start()
+    service.run()

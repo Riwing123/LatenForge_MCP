@@ -96,7 +96,17 @@ class Studio:
     def contexts(self):return self.request('bridge/contexts')
     def events(self,doc):return self.request('bridge/recent/'+doc)
     def next_event(self,kind='edit',key='',doc='',wait=0):
-        return self.request('bridge/claim',dict(kind=kind,key=key,doc=doc,wait=wait))
+        item=self.request('bridge/claim',dict(kind=kind,key=key,doc=doc,wait=wait))
+        # Older running studios cannot snapshot the bundled definitions. Only
+        # fill that gap locally, never reload preferences or replace a snapshot.
+        if item and kind=='edit' and (item.get('portrait') or item.get('preset')):
+            snapshot=item.get('photoGuidance')
+            if isinstance(snapshot,dict) and 'portraitGuide' not in snapshot:
+                from app.portrait import guidance
+                guide=guidance(item.get('portrait'),item.get('preset',''),source='claim')
+                if guide:
+                    return dict(item,photoGuidance=dict(snapshot,portraitGuide=guide))
+        return item
     def finish(self,event,receipt='',status='done',panel=None):
         return self.request('bridge/finish',dict(id=event['id'],lease=event['lease'],status=status,receipt=receipt,panel=panel))
     def panel(self,d,scenes,text=None):

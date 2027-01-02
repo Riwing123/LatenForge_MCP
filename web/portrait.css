@@ -1,4 +1,26 @@
 .portraitPicker{margin:0 0 14px;container-type:inline-size}
+.portraitSwitch{margin:0 0 12px}
+.portraitSwitch .portraitTabs{margin-bottom:4px}
+.portraitSwitch .portraitTabs button[aria-pressed=true]{color:#ffb399;background:#422c24}
+.axisStatus{color:var(--muted);display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;min-height:20px}
+.axisStatus select,.axisStatus button{width:auto;min-height:25px;padding:2px 6px;font-size:12px}
+.directPicker .directItem[data-active=true] output{color:#ffa884}
+.directPicker .portraitPages{grid-template-columns:repeat(auto-fit,minmax(48px,1fr));grid-auto-flow:row}
+.directPicker .slider output{cursor:text}
+.directPicker fieldset.portraitPageControls{display:block;overflow:visible;margin:0;padding:0;border:0;min-width:0}
+.directPicker .portraitPageControls:disabled{opacity:.56}
+.directPicker .agentTag{position:absolute;left:2px;bottom:2px;font-size:9px;line-height:14px;padding:0 4px;background:#242426df;color:#f9b49b;border-radius:3px}
+.directPicker .rowStrength{margin-top:10px}
+.directPicker .rowStrength small{display:block;color:var(--muted);font-size:11px;margin-bottom:5px}
+.bridge .portraitSendHint{font-size:11px;color:var(--muted);margin:2px 0 5px}
+.axisTrack{min-width:0}
+.axisEnds{display:flex;justify-content:space-between;gap:4px;color:var(--muted);font-size:11px;line-height:14px}
+.axisEnds [data-active=true]{color:#ffb399}
+.axisActions{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.axisUpgrade{display:grid;gap:6px;color:var(--muted);font-size:12px;margin:6px 0 12px}
+.axisActions button{font-size:12px;white-space:normal;min-height:32px;touch-action:none;user-select:none}
+.axisActions [aria-pressed=true]{background:#422c24;color:#ffb399}
+@media(max-width:700px){.portraitSwitch{margin-bottom:5px}.directPicker .portraitDetails{margin-top:4px}}
 .portraitNotice{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:2;width:min(362px,calc(100% - 20px));display:flex;align-items:flex-start;gap:9px;background:#1d1d1ff7;border:1px solid #ffffff21;box-shadow:0 6px 20px #0004;border-radius:12px;padding:12px 10px 12px 14px;font-size:12px;line-height:1.6;color:#d0cfd2}
 .portraitNotice>svg{flex:none;width:17px;height:17px;color:#ff9774;margin-top:2px}
 .portraitNotice strong{display:block;font-size:13px;font-weight:600;color:white;margin-bottom:3px}

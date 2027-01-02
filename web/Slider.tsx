@@ -22,6 +22,10 @@ export function Sl({label,value,min=-100,max=100,step=1,change,unit='',finish,re
        onKeyDown={numeric?e=>{if(e.key==='Enter'){e.preventDefault();setEditing(true)}}:undefined}>
        {value>0&&min<0?'+':''}{+value.toFixed(2)}{unit&&' '+unit}</output>}
    <div className="range"><i style={{background:track}}/><b style={{display:track?'none':undefined,left:Math.min(percent(value),origin)+'%',width:Math.abs(percent(value)-origin)+'%'}}/>
-   <input type="range" aria-label={tr(label)} value={value} min={min} max={max} step={step} onChange={e=>change(+e.target.value)} onKeyUp={()=>finish?.()} onPointerUp={()=>finish?.()} onBlur={()=>finish?.()}/></div>
+   <input type="range" aria-label={tr(label)} value={value} min={min} max={max} step={step}
+      // Chromium can emit the new range's input before blurring the old one.
+      // Finish the old focus change before the native thumb takes the pointer.
+      onPointerDown={e=>e.currentTarget.focus({preventScroll:true})}
+      onChange={e=>change(+e.target.value)} onKeyUp={()=>finish?.()} onPointerUp={()=>finish?.()} onBlur={()=>finish?.()}/></div>
  </label>
 }

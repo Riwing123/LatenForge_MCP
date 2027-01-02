@@ -7,14 +7,15 @@ import re
 from copy import deepcopy
 from . import custom, rawtherapee
 
-def clean_preview(d,patch,*,draft=0):
+def clean_preview(d,patch,*,draft=0,defer=False,moving=False):
     s=deepcopy(d['state'])
     if not patch: return d
-    if not isinstance(patch,dict) or set(patch)-{'tone','develop','points','mask','layers','heal','panel','params','look','warp','values','warpEnabled','toneStage'}:
+    if not isinstance(patch,dict) or set(patch)-{'tone','develop','points','mask','layers','heal','panel','params','look','warp','values','warpEnabled','toneStage','axes'}:
         raise ValueError('需使用专用命令处理此属性')
     fast=None
     if 'develop' in patch:
-        result=rawtherapee.develop(d['meta'],s,patch['develop'],draft=draft)
+        result=(rawtherapee.defer(d['meta'],s,patch['develop']) if defer else
+                rawtherapee.develop(d['meta'],s,patch['develop'],draft=draft,moving=moving))
         fast=result.pop('_draft',None)
         s.update(result)
     if 'toneStage' in patch:
@@ -33,6 +34,9 @@ def clean_preview(d,patch,*,draft=0):
     if 'heal' in patch:
         s['layers']=[*s['layers'],store.Heal.model_validate(patch['heal']).layer()]
     if 'warp' in patch:s['warp']=patch['warp']
+    if 'axes' in patch:
+        from .portrait_axes import resolve
+        s['axes']=resolve(d,patch['axes'])
     if 'values' in patch:store.motion.set_values(s,patch['values'])
     if 'warpEnabled' in patch:
         if not s.get('warp'):raise ValueError('未加载自主修形方案')
@@ -74,21 +78,33 @@ def make_preset(meta,master,kind,person):
     return result
 
 def apply(doc,body,actor):
-    d=get(doc); s=d['state'];m=d['meta']
     op=body.get('op','edit');base=body['base']
+    # Only explicitly opted-in browser gestures may commit parameters first.
+    # Imported profiles and agent operations keep their synchronous validation.
+    patch=body.get('patch') or {}
+    develop=patch.get('develop',{}) if isinstance(patch,dict) else {}
+    deferred=(actor=='user' and body.get('background') is True and
+              (op in ('undo','redo','goto','pause','reset') or
+               (op=='edit' and isinstance(develop,dict) and not {'pp3','profile'}.intersection(develop))))
+    d=get(doc,resolve=False);s=d['state'];m=d['meta']
     rid=body.get('request','')
     fingerprint=hashlib.sha256(dump(body).encode()).hexdigest()
     if rid:
         with store.db() as c:
             r=c.execute('select fingerprint from requests where doc=? and request=?',(doc,rid)).fetchone()
-            if r:
-                if r[0]!=fingerprint:raise Conflict('重复请求 ID 内容不同')
-                return d
+        if r:
+            if r[0]!=fingerprint:raise Conflict('重复请求 ID 内容不同')
+            return d if deferred or not rawtherapee.pending(s) else get(doc)
     if d['rev']!=base:raise Conflict('版本已更新，请重新观察')
     if actor!='user' and (d['paused'] or op in ('pause','unlock')):raise Conflict('用户已接管或锁定')
     if actor!='user' and s['protection'] and op in ('undo','redo','goto'):raise Conflict('带保护区的版本切换需用户操作')
+    if not deferred and rawtherapee.pending(s):
+        # Reject stale and paused agent requests before waiting for pixels.
+        d=get(doc,d['head'])
+        if d['rev']!=base:raise Conflict('版本已更新，请重新观察')
+        s=d['state']
     label=body.get('title',op)
-    if op=='edit':s=clean_preview(d,body.get('patch'))['state']
+    if op=='edit':s=clean_preview(d,body.get('patch'),defer=deferred)['state']
     elif op=='design':
         plan=deepcopy(body['plan'])
         scope=body.get('scope','free')
@@ -121,7 +137,7 @@ def apply(doc,body,actor):
             raise ValueError('请提供非空笔触列表，蒙版最多 500 笔')
         s['mask']['strokes'].extend(batch)
     elif op in ('segment','refine','matte'):
-        key=put(render(d,2048)) if s.get('warp') or s['points'] or s['layers'] or s['custom'] else s['master']
+        key=put(render(d,2048)) if s.get('warp') or s.get('axes') or s['points'] or s['layers'] or s['custom'] else s['master']
         kind=body.get('kind','person')
         if op in ('refine','matte'):
             with big_lock:
@@ -217,4 +233,4 @@ def apply(doc,body,actor):
     if op in ('design','reset','custom') or 'panel' in (body.get('patch') or {}):
         s['panelKey']=__import__('uuid').uuid4().hex
     commit(doc,base,actor,label,s,op,body.get('target'),rid,fingerprint,body.get("event"))
-    return get(doc)
+    return get(doc,resolve=not deferred)

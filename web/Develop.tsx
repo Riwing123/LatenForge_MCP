@@ -112,7 +112,7 @@ export function Recipes({doc,save,output,report}:{doc:Doc,save:Props['save'],out
  const file=useRef<HTMLInputElement>(null)
  const rt=doc.state.rt
  return <div className="rtControls">
-  <div className="line"><strong>RawTherapee {rt.version}</strong><span>{rt.wide?'Float32 · Rec.2020':'RGB'}</span></div>
+  <div className="line"><strong>RawTherapee {rt.version}</strong><span>{rt.pending?t('后台显影中','Rendering in background'):rt.wide?'Float32 · Rec.2020':'RGB'}</span></div>
   <h3>{t('切换显影起点','Processing profile')}</h3>
   <div className="options grid2">{profiles.filter(([id])=>doc.meta.raw||!['unclipped','auto'].includes(id)).map(([id,z,e])=>
     <button key={id} className={rt.profile===id?'selected':''} onClick={()=>save({profile:id},t(z,e))}>{t(z,e)}</button>)}</div>

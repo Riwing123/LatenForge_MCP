@@ -109,6 +109,71 @@ def sample(f,v,sx,sy,bounds,origin,target):
         block*=np.array([v*sx,v*sy],'float32')
         target[start-y:end-y,l-x:r-x]+=block
 
+def _sum_flows(fields):
+    if not fields:return None
+    if len(fields)==1:return fields[0]
+    x=min(l for l,t,a in fields)
+    y=min(t for l,t,a in fields)
+    w=max(l+a.shape[1] for l,t,a in fields)-x
+    h=max(t+a.shape[0] for l,t,a in fields)-y
+    v=np.zeros((h,w,2),'float32')
+    for l,t,a in fields:
+        v[t-y:t-y+a.shape[0],l-x:l-x+a.shape[1]]+=a
+    return x,y,v
+
+
+def _gated_plan(pulls,pins,flow,gate,roi):
+    """Pack a masked agent plan before adding independent direct controls.
+
+    The native sampler has one dense field slot. Only in the mixed, gated
+    case, evaluate the plan's own pulls/pins with the motion.h polynomial
+    here. Never apply the agent's gate to unrelated manual or direct edits.
+    """
+    x,y,w,h=roi
+    def bounds(t):
+        cx,cy=t[0]+t[2],t[1]+t[3]
+        r=max(1/t[4],1/t[5])
+        return max(x,math.floor(cx-r)),max(y,math.floor(cy-r)),min(x+w,math.ceil(cx+r)),min(y+h,math.ceil(cy+r))
+    boxes=[bounds(t) for t in pulls]
+    boxes=[b for b in boxes if b[0]<b[2] and b[1]<b[3]]
+    if flow is not None:
+        l,t,a=flow
+        boxes.append((l,t,l+a.shape[1],t+a.shape[0]))
+    if not boxes:return None
+    left,top,right,bottom=zip(*boxes)
+    l,t,r,b=min(left),min(top),max(right),max(bottom)
+    field=np.zeros((b-t,r-l,2),'float32')
+    if flow is not None:
+        fx,fy,a=flow
+        field[fy-t:fy-t+a.shape[0],fx-l:fx-l+a.shape[1]]=a
+    def blocks(rows):
+        for record in rows:
+            xl,yt,xr,yb=bounds(record)
+            xl,xr=max(l,xl),min(r,xr)
+            if xl>=xr:continue
+            cx,cy,dx,dy,ix,iy,c,s,power,core=record
+            u=np.arange(xl,xr,dtype='float32')[None,:]-(cx+dx)
+            for j in range(max(t,yt),min(b,yb),192):
+                end=min(j+192,b,yb)
+                v=np.arange(j,end,dtype='float32')[:,None]-(cy+dy)
+                d=((u*c+v*s)*ix)**2+((v*c-u*s)*iy)**2
+                yield field[j-t:end-t,xl-l:xr-l],record,d
+    for part,row,d in blocks(pulls):
+        a=np.maximum(0,1-d)**int(row[8])
+        part[:,:,0]+=a*row[2]
+        part[:,:,1]+=a*row[3]
+    if gate is not None:
+        field*=(gate[t-y:b-y,l-x:r-x].astype('float32')/65535)[:,:,None]
+    for part,row,d in blocks(pins):
+        core=row[9]
+        if core>=1:
+            part[d<=1]=0
+        else:
+            a=np.clip((d-core)/(1-core),0,1)
+            part*=(a*a*(3-2*a))[:,:,None]
+    return l,t,field
+
+
 def compile_motion(s,d,w,h,roi):
     sx,sy=w/d['w'],h/d['h']
     packed=[]
@@ -120,6 +185,8 @@ def compile_motion(s,d,w,h,roi):
                        p.get('power',3),p.get('core',0)**2 if pin else 0])
     for p in s['points']:
         if p['dx'] or p['dy']:pack(p,1)
+    for axis in s.get('axes',()):
+        for p in axis.get('pulls',()):pack(p,1)
     nbase=len(packed)
     plan=s.get('warp')
     gate=flow=None
@@ -149,4 +216,13 @@ def compile_motion(s,d,w,h,roi):
             if mask.shape!=(h,w):mask=cv.resize(mask,(w,h),interpolation=cv.INTER_AREA)
             gate=np.ascontiguousarray(mask[y:y+th,x:x+tw])
             if plan['inverse']:gate=65535-gate
-    return np.asarray(packed,'float32').reshape(-1,10),nbase,moving,gate,flow
+    packed=np.asarray(packed,'float32').reshape(-1,10)
+    if any(a.get('strokes') or a.get('lenses') or a.get('meshes') for a in s.get('axes',())):
+        from .portrait_flow import tiles as direct_tiles
+        if gate is not None or len(packed)>moving:
+            flow=_gated_plan(packed[nbase:moving],packed[moving:],flow,gate,roi)
+            packed,moving,gate=packed[:nbase],nbase,None
+        fields=list(direct_tiles(s['axes'],sx,sy,roi))
+        if flow is not None:fields.append(flow)
+        flow=_sum_flows(fields)
+    return packed,nbase,moving,gate,flow

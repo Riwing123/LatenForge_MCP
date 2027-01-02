@@ -108,6 +108,10 @@ export function Compute(){
   {gpu?<><div className="hint">{tr(gpu.device||'等待首次渲染')}</div>
    <div className="line"><span>{tr("像素引擎")}</span><span>{tr(gpu.mode==='cpu'?'CPU':gpu.backend==='idle'?'尚未运行':gpu.backend)} {gpu.lastMs!=null&&gpu.lastMs+' ms'}</span></div>
    <div className="line"><span>{tr("底图显存缓存")}</span><span>{gpu.cachedMiB} MiB</span></div>
+   {gpu.previewFrames>0&&<div className="line"><span>{tr("预览色彩转换")}</span><span>GPU · {gpu.previewMs} ms</span></div>}
+    {gpu.previewLayers>0&&<div className="line"><span>{tr("预览图层合成")}</span><span>GPU · {gpu.previewLayerMs} ms</span></div>}
+    {gpu.previewLayerFallback&&<p className="hint">{tr("预览图层合成")} · CPU · {gpu.previewLayerFallback}</p>}
+   {gpu.previewFallback&&<p className="hint">{tr("预览使用 CPU")} · {gpu.previewFallback}</p>}
    {gpu.fallback&&<p className="hint">{gpu.fallback}</p>}
     {gpu.masks&&<>
       <div className="line"><span>{tr("蒙版缓存")}</span><span>{gpu.masks.cachedMiB} MiB · {gpu.masks.hits} {tr("命中")}</span></div>

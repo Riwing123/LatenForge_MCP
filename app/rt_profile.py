@@ -1,5 +1,6 @@
 """Lossless PP3 edits for the controls we expose. RT evaluates every tool."""
 from configparser import RawConfigParser, Error
+from functools import lru_cache
 from pathlib import Path
 from io import StringIO
 import json, math, re
@@ -101,6 +102,18 @@ def read(cfg):
         if not all(math.isfinite(n) for n in values[k]):raise ValueError('无效曲线参数')
     return values
 
+@lru_cache(maxsize=8)
+def _saved_values(data):
+    return read(parse(data))
+
+def saved_values(data):
+    # Each revision owns its mutable control arrays.
+    return {k:(v.copy() if isinstance(v,list) else v) for k,v in _saved_values(data).items()}
+
+def matches(data,settings):
+    # The bytes have already passed the immutable recipe's digest check.
+    return settings==_saved_values(data)
+
 def apply(cfg,patch,raw=True):
     if not isinstance(patch,dict):raise ValueError('显影参数须为对象')
     changes=dict(patch)
@@ -123,6 +136,10 @@ def apply(cfg,patch,raw=True):
                     ((step==1 or name=='temperature') and int(v)!=v)):
                 raise ValueError(f'{name} 超出 RT 范围 {lo}–{hi}')
             if step==1 or name=='temperature':v=int(v)
+            # Match the round-trip representation used by RT's GKeyFile.
+            # Re-selecting a value can then hit the expanded PP3 cache even
+            # when another slider was the last one changed.
+            elif isinstance(v,float):v=format(v,'.17g')
         elif name in FLAGS:
             section,key=FLAGS[name]
             if type(v)!=bool:raise ValueError(name+' 需要布尔值')

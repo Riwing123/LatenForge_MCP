@@ -38,8 +38,24 @@ def pc_contexts(thread:str='')->list[dict]:
 
 @m.tool()
 def pc_next_event(kind:str='edit',key:str='',doc:str='',wait:int=0,thread:str='')->dict:
-    """Claim only the notified key in this thread. Pass CODEX_THREAD_ID if the MCP process lacks it. Hand only brief to panel_designer for kind=panel."""
+    """Claim only the notified key in this thread. Pass CODEX_THREAD_ID if the MCP process lacks it.
+    Use photoGuidance.portraitGuide when present. Its geometry, features[id].technical,
+    calibration and selections[].q describe individual measurements. In v4 evaluate optional
+    technical.branches with their own targets, skipIf and bounds. Preserve existing state.axes.
+    Read portraitContext.baseline first. Refine applied selections without reapplying
+    them. For mode=free, use the original text, photo, aesthetics and optional references
+    to choose the plan and algorithm. References are not additional requests.
+    Hand only brief to panel_designer for kind=panel."""
     return _client(thread).next_event(kind,key,doc,wait) or {}
+
+@m.tool()
+def pc_portrait_features(query:str='')->dict:
+    """Look up portrait technical guidance without opening a photo. Use an exact ID, Chinese group or label.
+    Includes MediaPipe indices, calibrated scope, optional style branches, protections and visual checks.
+    Design the method per photo. Condition adjustments are optional and never multiply together.
+    Empty query lists IDs. For a claimed edit prefer the included snapshot."""
+    from app.portrait import lookup
+    return lookup(query)
 
 @m.tool()
 def pc_finish_event(id:str,lease:str,status:str='done',receipt:str='',panel:dict|None=None)->dict:

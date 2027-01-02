@@ -255,7 +255,7 @@ class _Transform:
 _transform = lru_cache(maxsize=12)(_Transform)
 
 
-def convert(rgb, src, dst, dtype=np.uint16, intent='relative', bpc=False):
+def convert(rgb, src, dst, dtype=np.uint16, intent='relative', bpc=False, *, out=None):
     """Transform colour samples. Alpha and masks must stay outside the CMM."""
     if isinstance(src, str):
         src = profile(src)
@@ -266,14 +266,20 @@ def convert(rgb, src, dst, dtype=np.uint16, intent='relative', bpc=False):
     dtype = np.dtype(dtype)
     _,source_type=_format(src,rgb.dtype,rgb)
     channels,dest_type=_format(dst,dtype)
+    shape=(*rgb.shape[:2],channels)
+    if out is not None and (out.shape!=shape or out.dtype!=dtype or not out.flags.c_contiguous
+                            or not out.flags.writeable or np.shares_memory(rgb,out)):
+        raise ValueError('ICC 输出缓冲区无效')
     if not isinstance(intent,str) or intent not in INTENTS:
         raise ValueError('无效的色彩转换意图')
     if src == dst and dtype == rgb.dtype:
-        return rgb
+        if out is None:return rgb
+        np.copyto(out,rgb)
+        return out
     if src == dst and rgb.dtype == np.uint8 and dtype == np.uint16:
-        return rgb.astype(np.uint16) * 257
+        return np.multiply(rgb,257,dtype=np.uint16,out=out)
     op = _transform(src, dst, source_type, dest_type, intent, bpc)
-    out = np.empty((*rgb.shape[:2],channels), dtype)
+    if out is None:out = np.empty(shape,dtype)
     op.apply(rgb, out)
     if dtype == np.float32 and not finite(out):
         raise ValueError('颜色转换得到无效的浮点颜色')

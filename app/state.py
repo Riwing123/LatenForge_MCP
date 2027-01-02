@@ -4,8 +4,9 @@ from xml.etree import ElementTree as ET
 from pydantic import BaseModel,ConfigDict,Field,model_validator,create_model
 from pathlib import Path
 from typing import Literal
-from .media import PROJECT,blob
+from .media import PROJECT,blob,master_exists
 from . import warp as motion
+from .portrait_axes import Axis
 DB=PROJECT/'project.sqlite'
 from . import rt_profile
 DEFAULT_PANEL="""## RawTherapee
@@ -99,6 +100,7 @@ class State(Base):
     develop:dict=Field(default_factory=dict)
     inputICC:AssignedProfile|None=None
     warp:motion.Warp|None=None
+    axes:list[Axis]=Field(default_factory=list,max_length=384)
     look:Look|None=None
     tone:Tone=Tone()
     mask:Mask=Mask()
@@ -199,9 +201,11 @@ def validate(s,d):
     if obj.rt:
         from .rawtherapee import recipe
         if obj.rt.get('version')!=rt_profile.VERSION:raise ValueError('RT 版本不符')
+        if obj.rt.get('pending') and (obj.master or obj.rt.get('wide') or obj.rt.get('master')):
+            raise ValueError('待显影版本不能引用其他版本的底图')
         if obj.rt.get('wide') and (not blob(obj.rt['wide']).is_file() or obj.master!=obj.rt['master']):
             raise ValueError('显影底图缺失或与配方不匹配')
-        if obj.develop!=rt_profile.read(rt_profile.parse(recipe(obj.rt['recipe']))):
+        if not rt_profile.matches(recipe(obj.rt['recipe']),obj.develop):
             raise ValueError('显影参数与 PP3 不符')
     if obj.inputICC:
         if d.get('raw'):raise ValueError('指定输入配置仅适用于 RGB 文件')
@@ -222,7 +226,10 @@ def validate(s,d):
         if layer.heal:
             from .repair import check
             check(layer,d)
-    for key in [obj.master,obj.mask.asset]+[l.mask.asset for l in obj.layers]+[l.rgb for l in obj.layers]:
+    if not obj.master and not (obj.rt or {}).get('pending'):raise ValueError('缺失底图')
+    if obj.master and not master_exists(obj.master,(obj.rt or {}).get('wide')):
+        raise ValueError('显影底图缺失或与配方不匹配')
+    for key in [obj.mask.asset]+[l.mask.asset for l in obj.layers]+[l.rgb for l in obj.layers]:
         if key and not blob(key).is_file():raise ValueError('缺失素材')
     if obj.look:
         from .media import array,np
@@ -253,6 +260,7 @@ with db(True) as c:
     CREATE TABLE IF NOT EXISTS closed_docs(doc TEXT PRIMARY KEY REFERENCES docs(id));
     CREATE TABLE IF NOT EXISTS lut_library(asset TEXT PRIMARY KEY, name TEXT NOT NULL, filename TEXT NOT NULL, hidden INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS project_instructions(id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, body TEXT);
+    CREATE TABLE IF NOT EXISTS portrait_taste(id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, body TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS aesthetic_preferences(id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL,
         body TEXT NOT NULL, refs TEXT NOT NULL, next_id INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS revisions(id INTEGER PRIMARY KEY, doc TEXT, parent INTEGER, at REAL, author TEXT, title TEXT, state TEXT);
@@ -292,7 +300,18 @@ def filmstrip(ids,visible):
     with db(True) as c:
         return c.executemany(sql,[(key,) for key in ids]).rowcount
 
-def get(doc,rev_id=None):
+def materialize(d,stop=None):
+    """Fill only the derived pixels of this exact revision, without moving the head."""
+    from . import rawtherapee as rt
+    s=d['state']
+    if not rt.pending(s):return
+    result=rt.resolve(d['meta'],s,stop)
+    ready=validate({**s,**result},d['meta'])
+    with db(True) as c:
+        c.execute('UPDATE revisions SET state=? WHERE doc=? AND id=? AND state=?',
+                  (dump(ready),d['meta']['id'],d['head'],dump(s)))
+
+def get(doc,rev_id=None,*,resolve=True):
     with db() as c:
         r=c.execute('SELECT * FROM docs WHERE id=?',(doc,)).fetchone()
         if not r: raise ValueError('找不到照片')
@@ -307,8 +326,19 @@ def get(doc,rev_id=None):
         from .color import describe
         from .rt_preview import staged
         out['rtPreview']=staged.available()
+        from .rawtherapee import DRAFT_EDGE
+        out['rtDraftEdge']=DRAFT_EDGE
         out['color']=describe(out)
-        return attach(c,out)
+        attach(c,out)
+    # Never wait for RT with an open SQLite transaction. Pixel consumers
+    # (SDK, masks, 1:1, proof and export) opt into quality by default.
+    if resolve and (state.get('rt') or {}).get('pending'):
+        materialize(out)
+        ready=get(doc,rev_id,resolve=False)
+        if (ready['state'].get('rt') or {}).get('pending'):
+            raise Conflict('显影期间版本已更新，请重新观察')
+        return ready
+    return out
 def history(doc):
     with db() as c:
         return [dict(x) for x in c.execute('SELECT id,parent,at,author,title FROM revisions WHERE doc=? ORDER BY id DESC',(doc,))]

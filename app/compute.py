@@ -32,7 +32,9 @@ class Renderer:
         self.cache=OrderedDict()
         self.total=0
         self.output=None
+        self.scratch=None
         self.mask_kernels=None
+        self.preview=None
         path=ROOT/'native'
         source='#define PC_GLOBAL __global\n#pragma OPENCL FP_CONTRACT OFF\n'+(path/'motion.h').read_text()+'\n'+(path/'local.h').read_text(encoding='utf8')+'\n'+(path/'render.cl').read_text()
         cache=ROOT/'.runtime/cl-cache';cache.mkdir(parents=True,exist_ok=True)
@@ -64,12 +66,15 @@ class Renderer:
         cl=self.cl
         return cl.Buffer(self.ctx,cl.mem_flags.READ_ONLY|cl.mem_flags.COPY_HOST_PTR,hostbuf=np.ascontiguousarray(arr))
     def resident(self,key,a):
-        # A large one-off export should not flush all interactive previews.
-        if a.nbytes>self.limit:return self.read(a)
         if key in self.cache:
             self.cache.move_to_end(key)
             _status['cacheHits']+=1
             return self.cache[key]
+        # A layer texture or coverage plane can be expensive to rasterize.
+        if callable(a):a=a()
+        if a is None:return None
+        # A large one-off export should not flush all interactive previews.
+        if a.nbytes>self.limit:return self.read(a)
         while self.cache and self.total+a.nbytes>self.limit:
             self.total-=self.cache.popitem(last=False)[1].size
         buf=self.read(a)
@@ -84,7 +89,15 @@ class Renderer:
         needed=sum(z.nbytes for z in (src,out,packed,gate,field,mask) if z is not None)
         if needed>self.safety:return False
         start=time.perf_counter()
-        source=self.resident((master,h,w,src.dtype.str),src)
+        if master:
+            source=self.resident((master,h,w,src.dtype.str),src)
+        else:
+            # Unkeyed float frames may be the output of an arbitrary agent
+            # operation. Reuse capacity, never an earlier frame's contents.
+            if self.scratch is None or self.scratch.size<src.nbytes:
+                self.scratch=cl.Buffer(self.ctx,cl.mem_flags.READ_ONLY,src.nbytes)
+            source=self.scratch
+            upload=cl.enqueue_copy(self.queue,source,src,is_blocking=False)
         if self.output is None or self.output.size<out.nbytes:
             self.output=cl.Buffer(self.ctx,cl.mem_flags.READ_WRITE,out.nbytes)
         self.render(self.queue,(tw,th),None,source,*map(np.int32,(w,h,x,y,tw)),np.float32(ev),np.float32(sat),
@@ -93,6 +106,25 @@ class Renderer:
         cl.enqueue_copy(self.queue,out,self.output,is_blocking=True)
         _status.update(lastMs=round((time.perf_counter()-start)*1000,2),frames=_status['frames']+1)
         return True
+def try_preview(src=None,local=None,key=None,*,layers=None):
+    """Keep preview failure isolated from the native renderer and export."""
+    global _backend
+    if mode()=='cpu' or _status['fallback']:return None
+    failure='previewLayerFallback' if layers is not None else 'previewFallback'
+    with lock:
+        if _status.get(failure):return None
+        try:
+            if _backend is None:_backend=Renderer()
+            if _backend.preview is None:
+                from .preview_gpu import Preview
+                _backend.preview=Preview(_backend,ROOT)
+            if layers is not None:return _backend.preview.composite(src,layers,_status)
+            if src is not None:return _backend.preview.convert(src,_status,local,key)
+        except Exception as e:
+            _status[failure]=str(e)[:300]
+            log.warning('Preview GPU unavailable, using CPU: %s',e)
+    return None
+
 def try_feather(src,radius,invert):
     """A failure in the mask kernel must not disable the colour renderer."""
     global _backend
@@ -110,6 +142,12 @@ def try_feather(src,radius,invert):
             log.warning('OpenCL mask unavailable, using C++: %s',e)
             return None
 
+def warm_render():
+    # The first OpenCL context can take longer than an entire interactive
+    # frame. Initialize alongside RT, only for a known local adjustment.
+    if mode()!='cpu' and _backend is None and not _status['fallback']:
+        threading.Thread(target=try_render,name='OpenCL warm-up',daemon=True).start()
+
 def try_render(*args):
     global _backend
     if mode()=='cpu' or _status['fallback']:return False
@@ -117,6 +155,7 @@ def try_render(*args):
         if _status['fallback']:return False
         try:
             if _backend is None:_backend=Renderer()
+            if not args:return True
             return _backend.run(*args)
         except Exception as e:
             _status.update(backend='CPU',fallback=str(e)[:450])

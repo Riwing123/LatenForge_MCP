@@ -2,7 +2,7 @@ import {tr} from './i18n'
 import {CanvasSpace,Proof,text as ct,spaceNames} from './ColorSpace'
 import React,{useState,useEffect,useRef,useLayoutEffect} from 'react'
 import {Guides,Region} from './Warp'
-import {api,Doc,Point,Act,Tool,Stroke} from './api'
+import {api,request,Doc,Point,Act,Tool,Stroke} from './api'
 import type {Frame} from './Activity'
 import {Minus,Plus,Scan,Columns2,Hand,MoveDiagonal,Eye,Undo2} from 'lucide-react'
 type Mode='add'|'subtract'|'hq'|'exclude'|'pan'|'warp'
@@ -10,6 +10,19 @@ type XY=[number,number]
 export type Prompts=[number,number,number][]
 type Props={proof:Proof,onSample:(point:XY)=>void,canvas:CanvasSpace,renderScenes:(scale:number)=>React.ReactNode,vectors:boolean,warpDiff:boolean,region:Region|null,doc:Doc,act:Act,tool:Tool,mode:Mode,overlay:boolean,size:number,showDiff:boolean,selected:number,select:(i:number)=>void,prompts:Prompts,setPrompts:(p:Prompts)=>void,focus:number,compare:boolean,setCompare:(b:boolean)=>void,buttons:number,report:(e:string)=>void,hist:(a:number[])=>void,busy:boolean,patch:any}
 const clamp=(n:number,l:number,h:number)=>Math.max(l,Math.min(h,n))
+// Browser-only feedback between RT frames. Apply just the outstanding delta
+// to the last native image. Never draw it into a bitmap, histogram or recipe.
+type Settings=Record<string,any>
+function displayFilter(from:Settings,to:Settings){
+  const delta=(key:string)=>(to[key]??0)-(from[key]??0)
+  const ev=delta('exposure'),light=delta('brightness'),contrast=delta('contrast'),sat=delta('saturation')
+  if(!ev&&!light&&!contrast&&!sat)return
+  const filters=[]
+  if(ev||light)filters.push('brightness('+2**((ev+light/100)/2.2)+')')
+  if(contrast)filters.push('contrast('+Math.max(0,1+contrast/100)+')')
+  if(sat)filters.push('saturate('+Math.max(0,1+sat/100)+')')
+  return filters.join(' ')
+}
 // Match the edited frame at the same geometry and precision. Clip overlays
 // use the unmarked proof. Gamut overlays are painted over the sRGB edit.
 function unmarked(req:Record<string,any>){
@@ -21,6 +34,8 @@ function unmarked(req:Record<string,any>){
 export function Canvas({reference,proof,onSample,canvas,frame,renderScenes,vectors,warpDiff,region,doc,act,tool,mode,overlay,size,showDiff,selected,select,prompts,setPrompts,focus,compare,setCompare,buttons,report,hist,busy,patch}:Props&{frame?:Frame,reference:string}){
  const {w,h,id}=doc.meta
  const el=useRef<HTMLDivElement>(null), img=useRef<HTMLImageElement>(null)
+ const raster=useRef<HTMLCanvasElement>(null),lastHistogram=useRef(0)
+ const [hasRaster,setHasRaster]=useState(false)
  const [area,A]=useState([0,0]),[zoom,Z]=useState(1),[pan,B]=useState<XY>([0,0]),[cut,C]=useState(50)
  const [url,U]=useState(''),[orig,O]=useState(''),[tile,T]=useState<any>(null),[line,L]=useState<XY[]>([]),[preview,P]=useState(false)
  const [provisional,V]=useState<Point[]|null>(null),drag=useRef<any>(null)
@@ -35,7 +50,17 @@ export function Canvas({reference,proof,onSample,canvas,frame,renderScenes,vecto
  const source=reference||(warpDiff?'warp_diff':showDiff?'diff':overlay?'overlay':proof.source)
  const proofing=source!=='current'&&source===proof.source
  const paired=proofing&&compare
- const fastRT=doc.rtPreview&&canvas==='srgb'&&source==='current'
+ const pending=!!doc.state.rt.pending
+ const previewable=source==='current'||source==='overlay'
+ const fastRT=doc.rtPreview&&previewable
+ const localDrag=!!(patch.tone||patch.params||patch.mask||patch.layers||patch.look||patch.warp||patch.points||patch.axes)
+ const draftRT=fastRT&&(pending||!!patch.develop)
+ const quick=draftRT||(previewable&&localDrag&&!pending&&!patch.develop)
+ const moving=!!patch.develop||localDrag
+ const [shown,setShown]=useState<Settings|null>(null)
+ const settings={...doc.state.develop,...patch.develop}
+ const filter=shown&&source==='current'&&!frame&&!compare&&!doc.state.protection&&!doc.rtError&&
+   (patch.develop||pending)?displayFilter(shown,settings):undefined
  const [clean,setClean]=useState('')
  const before=paired?clean:orig
  const beforeName=paired?(source.startsWith('clipping')?ct('无标记校样','Unmarked proof'):ct('当前成片','Current edit')):tr('原片')
@@ -44,7 +69,28 @@ export function Canvas({reference,proof,onSample,canvas,frame,renderScenes,vecto
  const picking=tool==='调色'&&proof.picking&&!compare
  const move=mode==='pan'||(tool!=='修形'&&tool!=='蒙版')
  const usePatch=reference?'{}':JSON.stringify({...patch,...(provisional?{points:provisional}:{})})
- const query=JSON.stringify({source,canvas,paired,...target,visual:doc.visual??doc.head,patch:JSON.parse(usePatch)})
+ // Quantized sizes avoid reallocating RT's preview for each pixel of a resize.
+ const screen=Math.min(Math.max(w,h),Math.max(width,height)*window.devicePixelRatio)
+ // Preserve sub-pixel lid and lip edits while scrubbing. Landmark fitting and
+ // velocity grids are cached, so this does not trigger a full development.
+ const liveEdge=patch.axes?clamp(Math.round(screen/128)*128,896,1152)
+   :clamp(Math.round(screen/128)*64,384,zoom>1.2?768:doc.rtDraftEdge||576)
+ const idleEdge=patch.axes?1280:clamp(Math.ceil(screen/128)*128,640,1280)
+ const [refined,refine]=useState('')
+ useEffect(()=>{
+   if(!quick||!moving){refine('');return}
+   const t=setTimeout(()=>refine(usePatch),220)
+   return()=>clearTimeout(t)
+ },[quick,moving,usePatch])
+ const edge=quick?(!moving||refined===usePatch?idleEdge:liveEdge):usePatch==='{}'?1800:1152
+ const query=JSON.stringify({source,canvas:quick?'srgb':canvas,paired,...target,edge,visual:doc.visual??doc.head,patch:JSON.parse(usePatch)})
+ // Load the RAW before the first gesture. Never paint the warm-up frame.
+ const wantsRT=doc.rtPreview&&(tool==='调色'||tool==='暗房'||tool==='智能面板')
+ useEffect(()=>{
+   if(!wantsRT||!area[0])return
+   const timer=setTimeout(()=>api('develop/'+id+'/warm',{head:doc.head,edge:liveEdge}).catch(()=>{}),220)
+   return()=>clearTimeout(timer)
+ },[id,wantsRT,!!area[0]])
  const pos=(e:React.PointerEvent):XY=>{
    const r=el.current!.getBoundingClientRect()
    return [clamp((e.clientX-r.left-left)/scale,0,w-1),clamp((e.clientY-r.top-top)/scale,0,h-1)]
@@ -69,37 +115,73 @@ export function Canvas({reference,proof,onSample,canvas,frame,renderScenes,vecto
  useEffect(()=>{if(!focus)return;const t=pts[selected];if(t){
    const v=Math.max(fit,Math.min(3,Math.min(area[0],area[1])/(4.8*t.r)))
    Z(v/fit);B([(w/2-t.x)*v,(h/2-t.y)*v])}},[focus])
- // Keep at most one request in flight and one trailing draft. A long drag must
- // show intermediate frames even when pointer events arrive every 16 ms.
- const queue=useRef<{latest:any,running:boolean,closed:boolean,ctl?:AbortController}>({latest:null,running:false,closed:false})
- useEffect(()=>{const q=queue.current;q.closed=false;return()=>{q.closed=true;q.latest=null;q.ctl?.abort()}},[])
+ // The staged processor is serial, but it can start the next frame while
+ // the previous one goes through the local algorithm and display conversion.
+ // Drop intermediate pointer events and reject late responses in both slots.
+ const queue=useRef({latest:null as any,active:new Set<AbortController>(),context:'',issued:0,shown:0,closed:false})
+ useEffect(()=>{
+   const q=queue.current;q.closed=false
+   return()=>{q.closed=true;q.latest=null;q.active.forEach(c=>c.abort());q.active.clear()}
+ },[])
  useEffect(()=>{
    const q=queue.current
-   // A full-resolution CLI process is too costly for a pointer stream.
-   // In proof/P3 or CLI-only mode, wait for the committed revision.
-   if(patch.develop&&!fastRT&&!reference){q.latest=null;return}
-   q.latest={...JSON.parse(query),draft:!!patch.develop&&fastRT,head:doc.head,edge:usePatch==='{}'?1800:1152}
-   if(q.running)return
+   // Keep proofs and 1:1 inspection on verified pixels.
+   const wait=(pending||patch.develop&&!reference)&&!fastRT
+   const context=JSON.stringify([doc.head,quick,source,paired,target,canvas])
+   if(wait||q.context!==context){
+     q.active.forEach(c=>c.abort());q.active.clear()
+     q.context=context;q.latest=null
+   }
+   if(wait){P(false);return}
+   q.latest={...JSON.parse(query),settings,draft:quick,head:doc.head,...(quick?{format:'rgba',moving}:{})}
    async function pump(){
-     q.running=true;P(true)
-     while(q.latest&&!q.closed){
-        const {paired:pair,...req}=q.latest;q.latest=null
-        q.ctl=new AbortController()
-        try{
-          const read=(body:any)=>api('view/'+id,body,true,q.ctl!.signal)
-          const [blob,reference]=await Promise.all([read(req),pair?read(unmarked(req)):null])
-          const next=q.latest
-          if(!q.closed&&(!next||(next.paired===pair&&['head','source','space','canvas','paper','intent','bpc','dither'].every(k=>next[k]===req[k])))){
-            U(URL.createObjectURL(blob))
-            setClean(reference?URL.createObjectURL(reference):'')
-          }
-        }catch(e:any){if(!q.closed&&!q.latest)report(e.message)}
+     if(q.closed)return
+     if(!q.latest){if(!q.active.size)P(false);return}
+     if(q.active.size>=(q.latest.draft?2:1))return
+     const {paired:pair,settings:rendered,...req}=q.latest;q.latest=null
+     const ctl=new AbortController(),seq=++q.issued
+     q.active.add(ctl);P(true)
+     try{
+       if(req.draft){
+         const response=await request('view/'+id,req,ctl.signal)
+         const [w,h]=(response.headers.get('X-Size')||'').split('x').map(Number)
+         const rgba=await response.arrayBuffer()
+         if(ctl.signal.aborted||seq<=q.shown)return
+         if(response.headers.get('X-Render-Quality')!=='draft'||!w||!h||rgba.byteLength!==w*h*4)
+           throw Error(ct('预览帧格式错误','Invalid preview frame'))
+         const plane=raster.current
+         if(!plane)return
+         if(plane.width!==w||plane.height!==h){plane.width=w;plane.height=h}
+         const ctx=plane.getContext('2d',{alpha:false})
+         if(!ctx)throw Error(ct('预览画布不可用','Preview canvas is unavailable'))
+         ctx.putImageData(new ImageData(new Uint8ClampedArray(rgba),w,h),0,0)
+         q.shown=seq
+         setShown(req.source==='current'?rendered:null);setHasRaster(true)
+         if(performance.now()-lastHistogram.current>150)histogram(plane)
+         return
+       }
+       const read=(body:any)=>api('view/'+id,body,true,ctl.signal)
+       const [blob,reference]=await Promise.all([read(req),pair?read(unmarked(req)):null])
+       if(!ctl.signal.aborted&&seq>q.shown){
+         q.shown=seq
+         U(URL.createObjectURL(blob))
+         setShown(req.source==='current'?rendered:null)
+         setClean(reference?URL.createObjectURL(reference):'')
+       }
+     }catch(e:any){
+       if(!ctl.signal.aborted&&!q.latest&&seq===q.issued)report(e.message)
+     }finally{
+       q.active.delete(ctl)
+       if(!ctl.signal.aborted)pump()
      }
-     q.running=false
-     if(!q.closed)P(false)
+   }
+   if(scale>=.55&&!quick&&usePatch==='{}'&&area[0]){
+     // Give a newly visible 1:1 tile first access to the operation worker.
+     const later=setTimeout(pump,110)
+     return()=>clearTimeout(later)
    }
    pump()
- },[query,fastRT])
+ },[query,fastRT,quick,pending,doc.head])
  useEffect(()=>{O('')},[canvas])
  useEffect(()=>{if(!compare||paired||orig)return
     let active=true
@@ -112,7 +194,7 @@ export function Canvas({reference,proof,onSample,canvas,frame,renderScenes,vecto
  useEffect(()=>()=>{if(tile){URL.revokeObjectURL(tile.url);if(tile.original)URL.revokeObjectURL(tile.original)}},[tile])
  useEffect(()=>{
     T(null)
-    if(scale<.55||usePatch!=='{}'||!area[0])return
+    if(scale<.55||pending||usePatch!=='{}'||!area[0])return
     let active=true
     const ctl=new AbortController()
     const timer=setTimeout(async()=>{
@@ -126,13 +208,14 @@ export function Canvas({reference,proof,onSample,canvas,frame,renderScenes,vecto
         const [blob,original]=await Promise.all([read(req),compare?read(paired?unmarked(req):{...geometry,source:'original'}):null])
         if(active)T({url:URL.createObjectURL(blob),original:original&&URL.createObjectURL(original),x,y,tw,th})
       }catch(e:any){if(active)report(e.message)}
-    },200)
+    },65)
     return()=>{active=false;ctl.abort();clearTimeout(timer)}
- },[query,area,scale,left,top,compare])
- function histogram(){
-   if(!img.current||proofing)return
+ },[query,area,scale,left,top,compare,pending])
+ function histogram(picture:HTMLImageElement|HTMLCanvasElement){
+   if(proofing)return
+   lastHistogram.current=performance.now()
    const c=document.createElement('canvas');c.width=200;c.height=150;const ctx=c.getContext('2d')!
-   ctx.drawImage(img.current,0,0,200,150)
+   ctx.drawImage(picture,0,0,200,150)
    const buf=ctx.getImageData(0,0,200,150).data,arr=Array(128).fill(0)
    for(let i=0;i<buf.length;i+=4) arr[Math.floor((buf[i]*.2126+buf[i+1]*.7152+buf[i+2]*.0722)/2)]++
    hist(arr)
@@ -181,8 +264,10 @@ export function Canvas({reference,proof,onSample,canvas,frame,renderScenes,vecto
    onPointerDown={down} onPointerMove={dragTo} onPointerUp={end} onPointerCancel={()=>{drag.current=null;V(null);L([])}}
    onWheel={e=>{const r=el.current!.getBoundingClientRect();setZoom(zoom*Math.exp(-e.deltaY*.0015),e.clientX-r.left-area[0]/2,e.clientY-r.top-area[1]/2)}}
    onDoubleClick={()=>{if(move&&!picking)zoom===1?setZoom(1/fit):fitAll()}}>
-   {url?<div className="frame" style={{left,top,width,height}}>
-     <img src={url} ref={img} draggable={false} alt={doc.meta.name} onLoad={histogram}/>
+   {url||quick||hasRaster?<div className="frame" style={{left,top,width,height}}>
+     <img src={url||undefined} ref={img} style={{filter,visibility:hasRaster||!url?'hidden':'visible'}} draggable={false} alt={doc.meta.name}
+       onLoad={e=>{if(!quick){setHasRaster(false);histogram(e.currentTarget)}}}/>
+     <canvas className="rtRaster" ref={raster} aria-hidden="true" style={{filter,display:hasRaster?'block':'none'}}/>
      {tile&&<img src={tile.url} draggable={false} alt="" style={{left:tile.x*scale,top:tile.y*scale,width:tile.tw*scale,height:tile.th*scale}}/>}
      {frame&&<img key={frame.token} className="agentFrame" src={'/api/live/'+id+'/'+frame.token} alt="" draggable={false}
         onError={e=>{e.currentTarget.style.display='none'}}
@@ -220,7 +305,10 @@ export function Canvas({reference,proof,onSample,canvas,frame,renderScenes,vecto
    {paired&&before&&<span className="cmCanvasTag cmBefore">{beforeName}</span>}
    {reference&&<div className="cmCanvasTag">{reference==='standard'?ct('标准显影','Standard'):reference==='neutral'?ct('中性显影','Neutral'):'Unclipped'} · {ct('仅供对照','Reference only')}</div>}
    {proofing&&<div className={'cmCanvasTag'+(paired?' cmPaired':'')}>{source==='proof'?ct('软校样','Soft proof'):source==='gamut'?ct('色域警告','Gamut warning'):ct('裁切警告','Clipping')+(source==='clipping8'?' 8 bit':' 16 bit')} · {spaceNames[proof.space]||proof.profileName||'ICC'}{source==='proof'&&proof.paper?' · '+ct('纸白','Paper'):''}</div>}
-   {(busy||preview||patch.develop||tile||compare||showDiff||warpDiff)&&<div className="frameStatus">{patch.develop?(busy?ct('RT 正式显影中','RT rendering'):fastRT?ct('RT 快速预览 · 松开后精算','RT draft · release to render'):ct('松开后显影','Release to render')):tr(busy?'正在处理':preview?'更新预览':compare?'拖动分界线':warpDiff?'方案差异 ×6':tile?'原尺寸采样':showDiff?'差异 ×4':'')}</div>}
+   {(busy||pending||preview||patch.develop||tile||compare||showDiff||warpDiff)&&<div className="frameStatus">{patch.develop?
+     (filter||patch.develop.temperature!==undefined||patch.develop.green!==undefined?ct('快速预览（近似）','Approximate preview'):fastRT?ct('RT 快速预览','RT preview'):ct('松开后显影','Release to render')):
+     pending?(doc.rtError?ct('显影失败','Render failed'):ct('后台显影中','Rendering in background')):
+     tr(busy?'正在处理':preview?'更新预览':compare?'拖动分界线':warpDiff?'方案差异 ×6':tile?'原尺寸采样':showDiff?'差异 ×4':'')}</div>}
  </div>
  <div className="zoomrow">
    <span className="dim">{w} × {h} px</span>

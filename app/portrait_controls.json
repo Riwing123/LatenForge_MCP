@@ -1,0 +1,249 @@
+{
+  "categories": {"face":"修脸","mouth":"嘴型","skin":"美肤","body":"美体"},
+  "groups": [
+    {"category":"face","page":"脸型","name":"脸型","mode":"single",
+      "items": [
+        {"id":"style.classic","label":"经典"},
+        {"id":"style.youthful","label":"幼态"},
+        {"id":"style.fresh","label":"少年感"},
+        {"id":"style.soft","label":"淡颜"},
+        {"id":"style.bold","label":"英气"}
+      ]
+    },
+    {"category":"face","page":"脸型","name":"轮廓微调","mode":"multi",
+      "items": [
+        {"id":"contour.taper_jaw","label":"收拢下颌","legacy":"jaw"},
+        {"id":"contour.balance_chin","label":"调整下巴","legacy":"chin"},
+        {"id":"contour.cheeks","label":"收窄面颊","legacy":"cheeks"},
+        {"id":"contour.soften","label":"柔和轮廓","legacy":"soft"}
+      ]
+    },
+    {"category":"face","page":"比例","name":"比例","mode":"detail",
+      "items": [
+        {"id":"ratio.upper","label":"上庭","ends":["缩短","拉长"]},
+        {"id":"ratio.crown","label":"颅顶","ends":["降低","抬高"]},
+        {"id":"ratio.middle","label":"中庭","ends":["缩短","拉长"]},
+        {"id":"ratio.lower","label":"下庭","ends":["缩短","拉长"]},
+        {"id":"ratio.eye_gap","label":"眼间距","ends":["靠近","分开"]}
+      ]
+    },
+    {"category":"face","page":"面部","name":"面部","mode":"detail",
+      "items": [
+        {"id":"face.head_size","label":"小头"},
+        {"id":"face.slim","label":"瘦脸","paired":true,"ends":["外扩","内收"]},
+        {"id":"face.hair_frame","label":"头包脸"},
+        {"id":"face.size","label":"小脸"},
+        {"id":"face.width","label":"窄脸","paired":true,"ends":["加宽","收窄"]},
+        {"id":"face.smooth_curve","label":"流畅脸"},
+        {"id":"face.profile","label":"黄金侧颜"},
+        {"id":"face.temples","label":"太阳穴","paired":true,"ends":["向内","向外"]},
+        {"id":"face.symmetry","label":"面部对称"},
+        {"id":"face.cheekbones","label":"颧骨","paired":true,"ends":["收窄","加宽"]},
+        {"id":"face.jaw_edge","label":"下颌线"},
+        {"id":"face.under_chin","label":"祛双下巴"},
+        {"id":"face.jaw_width","label":"下颌","paired":true,"ends":["收窄","加宽"]},
+        {"id":"face.taper","label":"V脸","paired":true,"ends":["外扩","内收"]},
+        {"id":"face.chin_length","label":"下巴长短","ends":["缩短","拉长"]},
+        {"id":"face.chin_tip","label":"尖下巴","paired":true,"ends":["圆润","变尖"]},
+        {"id":"face.hairline","label":"发际线","ends":["下移","上移"]},
+        {"id":"face.vertical","label":"上下","ends":["下移","上移"]},
+        {"id":"face.horizontal","label":"左右","ends":["左移","右移"]},
+        {"id":"face.rotation","label":"旋转","ends":["逆时针","顺时针"]}
+      ]
+    },
+    {"category":"face","page":"眼睛","name":"眼睛","mode":"detail",
+      "items": [
+        {"id":"eye.size","label":"大小","paired":true,"ends":["缩小","放大"]},
+        {"id":"eye.height","label":"眼高","paired":true,"ends":["缩短","拉长"]},
+        {"id":"eye.width","label":"眼宽","paired":true,"ends":["收窄","加宽"]},
+        {"id":"eye.vertical","label":"位置","paired":true,"ends":["下移","上移"]},
+        {"id":"eye.spacing","label":"眼距","paired":true,"ends":["靠近","分开"]},
+        {"id":"eye.tilt","label":"倾斜","paired":true,"ends":["眼尾下垂","眼尾上扬"]},
+        {"id":"eye.lower_lid","label":"眼睑下至","paired":true,"ends":["上提","下移"]},
+        {"id":"eye.pupil","label":"瞳孔大小","paired":true,"ends":["缩小","放大"]},
+        {"id":"eye.inner","label":"内眼角","paired":true,"ends":["收拢","打开"]},
+        {"id":"eye.outer","label":"外眼角","paired":true,"ends":["收拢","打开"]}
+      ]
+    },
+    {"category":"face","page":"鼻子","name":"3D隆鼻","mode":"single",
+      "items": [
+        {"id":"nose.natural","label":"仿生鼻"},
+        {"id":"nose.upturned","label":"小翘鼻"},
+        {"id":"nose.aquiline","label":"驼峰鼻"}
+      ]
+    },
+    {"category":"face","page":"鼻子","name":"鼻子","mode":"detail",
+      "items": [
+        {"id":"nose.size","label":"大小","ends":["缩小","放大"]},
+        {"id":"nose.ala","label":"鼻翼","paired":true,"ends":["收窄","加宽"]},
+        {"id":"nose.bridge","label":"鼻梁","ends":["收窄","加宽"]},
+        {"id":"nose.vertical","label":"提升","ends":["下移","上移"]},
+        {"id":"nose.tip","label":"鼻尖","ends":["缩小","放大"]},
+        {"id":"nose.root","label":"山根","ends":["降低","抬高"]}
+      ]
+    },
+    {"category":"face","page":"眉毛","name":"立体眉型","mode":"single",
+      "items": [
+        {"id":"brow.arched","label":"欧式眉"},
+        {"id":"brow.willow","label":"柳叶眉"},
+        {"id":"brow.balanced","label":"标准眉"},
+        {"id":"brow.straight","label":"剑眉"}
+      ]
+    },
+    {"category":"face","page":"眉毛","name":"眉毛","mode":"detail",
+      "items": [
+        {"id":"brow.thickness","label":"粗细","paired":true,"ends":["变细","加粗"]},
+        {"id":"brow.vertical","label":"位置","paired":true,"ends":["下移","上移"]},
+        {"id":"brow.tilt","label":"倾斜","paired":true,"ends":["眉尾下垂","眉尾上扬"]},
+        {"id":"brow.peak","label":"眉峰","paired":true,"ends":["降低","抬高"]},
+        {"id":"brow.spacing","label":"间距","paired":true,"ends":["靠近","分开"]},
+        {"id":"brow.length","label":"长短","paired":true,"ends":["缩短","拉长"]}
+      ]
+    },
+    {"category":"mouth","page":"嘴型","name":"3D丰唇","mode":"single",
+      "items": [
+        {"id":"lip.petal","label":"花瓣唇"},
+        {"id":"lip.pout","label":"嘟嘟唇"},
+        {"id":"lip.full","label":"欧美唇"}
+      ]
+    },
+    {"category":"mouth","page":"嘴型","name":"唇形微调","mode":"multi",
+      "items": [
+        {"id":"lip.corners","label":"上扬嘴角","legacy":"smile"},
+        {"id":"lip.plump","label":"饱满唇形","legacy":"lips"},
+        {"id":"lip.narrow","label":"收窄唇宽","legacy":"mouth"}
+      ]
+    },
+    {"category":"mouth","page":"嘴型","name":"微调","mode":"detail",
+      "items": [
+        {"id":"mouth.dimension","label":"立体唇"},
+        {"id":"mouth.size","label":"大小","ends":["缩小","放大"]},
+        {"id":"mouth.width","label":"宽度","ends":["收窄","加宽"]},
+        {"id":"mouth.vertical","label":"位置","ends":["下移","上移"]},
+        {"id":"mouth.expression","label":"笑容管理","ends":["减弱笑意","增加笑意"]},
+        {"id":"mouth.rotation","label":"倾斜","ends":["逆时针","顺时针"]},
+        {"id":"mouth.smile","label":"微笑"},
+        {"id":"mouth.cupid","label":"M唇","ends":["柔化唇峰","突出唇峰"]},
+        {"id":"mouth.upper","label":"丰上唇","ends":["变薄","增厚"]},
+        {"id":"mouth.lower","label":"丰下唇","ends":["变薄","增厚"]}
+      ]
+    },
+    {"category":"skin","page":"肤质","name":"质感","mode":"single",
+      "items": [
+        {"id":"finish.original","label":"原生感"},
+        {"id":"finish.fresh","label":"少女肌"},
+        {"id":"finish.cream","label":"奶油肌"},
+        {"id":"finish.soft","label":"婴儿肌"},
+        {"id":"finish.satin","label":"磨砂皮"}
+      ]
+    },
+    {"category":"skin","page":"肤质","name":"AI肤质","mode":"single",
+      "items": [
+        {"id":"finish.bare","label":"素颜肌"},
+        {"id":"finish.body","label":"身体嫩肤"},
+        {"id":"finish.dewy","label":"水光肌"},
+        {"id":"finish.matte","label":"哑光肌"},
+        {"id":"finish.blush","label":"腮红肌"},
+        {"id":"finish.bronze","label":"美黑肌"}
+      ]
+    },
+    {"category":"skin","page":"肤质","name":"肤质","mode":"detail",
+      "items": [
+        {"id":"skin.smooth","label":"磨皮"},
+        {"id":"skin.texture","label":"皮肤纹理"},
+        {"id":"skin.glare","label":"祛油光"}
+      ]
+    },
+    {"category":"skin","page":"肤色","name":"肤色","mode":"single",
+      "items": [
+        {"id":"tone.rose","label":"粉白"},
+        {"id":"tone.cool","label":"冷白"},
+        {"id":"tone.warm","label":"暖白"},
+        {"id":"tone.wheat","label":"小麦色"},
+        {"id":"tone.tan","label":"美黑"}
+      ]
+    },
+    {"category":"skin","page":"肤色","name":"肤色","mode":"detail",
+      "items": [
+        {"id":"tone.even","label":"肤色统一"}
+      ]
+    },
+    {"category":"skin","page":"祛瑕","name":"祛瑕","mode":"detail",
+      "items": [
+        {"id":"retouch.fold_shadow","label":"祛法令纹"},
+        {"id":"retouch.spots","label":"祛斑祛痘"},
+        {"id":"retouch.brighten","label":"美白"},
+        {"id":"retouch.under_eye","label":"祛黑眼圈"},
+        {"id":"retouch.eyes","label":"亮眼"},
+        {"id":"retouch.teeth","label":"白牙"}
+      ]
+    },
+    {"category":"skin","page":"祛纹","name":"祛纹","mode":"detail",
+      "items": [
+        {"id":"lines.all","label":"一键祛纹"},
+        {"id":"lines.nasolabial","label":"法令纹"},
+        {"id":"lines.neck","label":"颈纹"},
+        {"id":"lines.eye","label":"眼纹"},
+        {"id":"lines.lip","label":"唇纹"},
+        {"id":"lines.forehead","label":"抬头纹"}
+      ]
+    },
+    {"category":"skin","page":"面部丰盈","name":"面部丰盈","mode":"detail",
+      "items": [
+        {"id":"volume.all","label":"一键丰盈"},
+        {"id":"volume.mid","label":"面中"},
+        {"id":"volume.eye","label":"眼周"},
+        {"id":"volume.nasolabial","label":"法令纹"},
+        {"id":"volume.forehead","label":"额头"},
+        {"id":"volume.corners","label":"嘴角"},
+        {"id":"volume.chin","label":"下巴"},
+        {"id":"volume.nose_side","label":"鼻侧"}
+      ]
+    },
+    {"category":"skin","page":"面部提拉","name":"面部提拉","mode":"detail",
+      "items": [
+        {"id":"lift.all","label":"一键提拉"},
+        {"id":"lift.eye","label":"眼周"},
+        {"id":"lift.mid","label":"面中"},
+        {"id":"lift.forehead","label":"额头"},
+        {"id":"lift.jaw","label":"轮廓"},
+        {"id":"lift.mouth","label":"口周"}
+      ]
+    },
+    {"category":"body","page":"一键身材","name":"一键身材","mode":"single",
+      "items": [
+        {"id":"figure.classic","label":"经典"},
+        {"id":"figure.natural","label":"自然"},
+        {"id":"figure.slender","label":"纤细"},
+        {"id":"figure.hourglass","label":"沙漏"},
+        {"id":"figure.posture","label":"体态管理"},
+        {"id":"figure.definition","label":"增肌塑形"},
+        {"id":"figure.lean","label":"减脂瘦身"}
+      ]
+    },
+    {"category":"body","page":"比例","name":"比例","mode":"multi",
+      "items": [
+        {"id":"proportion.balance","label":"黄金比例"},
+        {"id":"proportion.head_shoulders","label":"头肩比"},
+        {"id":"proportion.legs","label":"身腿比"},
+        {"id":"proportion.waist_hip","label":"腰臀比"}
+      ]
+    },
+    {"category":"body","page":"局部","name":"局部","mode":"multi",
+      "items": [
+        {"id":"body.torso","label":"瘦身"},
+        {"id":"body.leg_width","label":"瘦腿"},
+        {"id":"body.leg_length","label":"长腿"},
+        {"id":"body.chest","label":"丰胸"},
+        {"id":"body.neck","label":"天鹅颈"},
+        {"id":"body.waist","label":"瘦腰"},
+        {"id":"body.arm","label":"瘦手臂"},
+        {"id":"body.hips","label":"美胯"},
+        {"id":"body.shoulder_width","label":"宽肩"},
+        {"id":"body.square","label":"直角肩"},
+        {"id":"body.waist_curve","label":"收拢腰线","legacy":"waist"},
+        {"id":"body.relax_shoulders","label":"舒展肩线","legacy":"shoulders"}
+      ]
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 """Local source I/O, private working masters and a LibRaw inspection path."""
 import os,json,hashlib,math,uuid,threading,io
+from collections import OrderedDict
 from pathlib import Path
 import cv2 as cv
 import numpy as np
@@ -42,14 +43,68 @@ def put(arr):
             if not dst.exists(): raise
             tmp.unlink(missing_ok=True)
     return k
+# An RT display master is a deterministic view of a linear object. Legacy
+# revisions and ordinary imported RGB files still have a physical RGB16 key.
+DISPLAY='srgb16-'
+_views=OrderedDict()
+_views_lock=threading.RLock()
+_view_limit=160*1024**2
+
+def display_key(wide):
+    return DISPLAY+safe_id(wide)
+
+def display_source(key):
+    return safe_id(key[len(DISPLAY):]) if isinstance(key,str) and key.startswith(DISPLAY) else None
+
+def master_exists(key,wide):
+    derived=display_source(key)
+    if derived and derived!=wide:return False
+    return blob(derived or key).is_file()
+
+def analysis_id(key):
+    return hashlib.sha256(key.encode()).hexdigest() if display_source(key) else safe_id(key)
+
 def array(key):
+    if display_source(key):return _view(key,0)
     return np.load(blob(key),mmap_mode='r',allow_pickle=False)
 def size_fit(w,h,edge):
     factor=min(1,edge/max(w,h))
     return max(1,round(w*factor)),max(1,round(h*factor))
-def proxy(key,edge=1600):
+def _view(key,edge):
+    # Cache only derived arrays, never a file mapping. Limit usage by bytes
+    # across all photos and resolutions, including the full-size display.
+    derived=display_source(key)
+    token=(key,edge)
+    with _views_lock:
+        if token in _views and blob(derived or key).is_file():
+            _views.move_to_end(token)
+            return _views[token]
+        if derived:
+            if edge:
+                src=_view(key,0)
+            else:
+                src=array(derived)
+                if src.dtype!=np.float32 or src.ndim!=3 or src.shape[2]!=3:
+                    raise ValueError('显影底图尺寸或精度错误')
+                src=icc.convert(src,'linear-rec2020','srgb',np.uint16)
+        else:
+            src=array(key)
+        if edge:
+            h,w=src.shape[:2]
+            if max(w,h)<=edge:return src
+            # Preserve the established ICC-before-resize order for display.
+            src=cv.resize(src,size_fit(w,h,edge),interpolation=cv.INTER_AREA)
+        src.flags.writeable=False
+        if src.nbytes<=_view_limit:
+            while _views and sum(a.nbytes for a in _views.values())+src.nbytes>_view_limit:
+                _views.popitem(last=False)
+            _views[token]=src
+        return src
+
+def proxy(key,edge=1600,*,memory=False):
     if not edge:return array(key)
     if not isinstance(edge,(int,np.integer)) or edge<1:raise ValueError('无效的预览尺寸')
+    if memory or display_source(key):return _view(key,edge)
     path=blob(key)
     p=CACHE/f'{key}.{int(edge)}.npy'
     # A proxy is keyed by the immutable master. Reopening both memory maps

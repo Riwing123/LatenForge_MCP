@@ -1,7 +1,7 @@
 """Local inference. Keep heavy imports off the interactive path."""
 import hashlib, threading, json
 from functools import lru_cache
-from .media import ROOT,CACHE,put,proxy,cv,np,Path,io_lock
+from .media import ROOT,CACHE,put,proxy,cv,np,Path,io_lock,analysis_id
 
 MODELS=ROOT/'models'
 mutex=threading.Lock()
@@ -13,7 +13,7 @@ def decoder():return session('decoder')
 def embedding(key):
     """One active image in RAM. Additional images remain on disk, keyed by immutable RGB."""
     import uuid
-    path=CACHE/(key+'.hq1.npz')
+    path=CACHE/(analysis_id(key)+'.hq1.npz')
     image=proxy(key,1024)
     with io_lock:
         if path.exists():
@@ -50,14 +50,19 @@ def mp_data(key,task,part='person'):
     import mediapipe as mp
     v=mp.tasks.vision
     def base(name):return mp.tasks.BaseOptions(model_asset_path=str(MODELS/name))
-    hints=landmarks(key,'face') if task=='pose' else []
+    pose=task in ('pose','pose_fit')
+    hints=landmarks(key,'face') if pose else []
     with mutex:
         image=rgb8(key)
         source=mp.Image(image_format=mp.ImageFormat.SRGB,data=image)
-        if task=='region':
+        if task in ('region','portrait_masks'):
             opt=v.ImageSegmenterOptions(base_options=base('selfie.tflite'),output_confidence_masks=True)
             with v.ImageSegmenter.create_from_options(opt) as model:
                 pred=model.segment(source)
+                if task=='portrait_masks':
+                    return {name:np.clip((mask.numpy_view().squeeze()-.12)/.76,0,1)
+                            for name,mask in zip(('background','hair','body','face','clothes','accessories'),
+                                                pred.confidence_masks)}
                 ix=['person','hair','body','face','clothes','accessories'].index(part)
                 mask=pred.confidence_masks[ix].numpy_view().squeeze().copy()
                 if ix==0: mask=1-mask
@@ -65,7 +70,7 @@ def mp_data(key,task,part='person'):
                 # Clamp the tails so a full-opacity cutout and a true zero lock are both possible.
                 coverage=np.clip((mask-.12)/.76,0,1)
                 return put(np.rint(coverage*65535).astype('uint16'))
-        if task=='pose':
+        if pose:
             opts=v.PoseLandmarkerOptions(base_options=base('pose.task'),num_poses=4,min_pose_detection_confidence=.20,min_pose_presence_confidence=.22)
             with v.PoseLandmarker.create_from_options(opts) as model:
                 faces=model.detect(source).pose_landmarks
@@ -103,12 +108,18 @@ def mp_data(key,task,part='person'):
                             for row in got:
                                 for p in row:p.x=(p.x*tile.shape[1]+x)/w;p.y=(p.y*tile.shape[0]+y)/h
                                 if not any(abs(row[1].x-r[1].x)+abs(row[1].y-r[1].y)<.03 for r in faces):faces.append(row)
+        if task=='pose_fit':
+            return [[[round(p.x,6),round(p.y,6),round(min(p.visibility,p.presence),4)]
+                     for p in row] for row in faces]
         return [[[round(p.x,6),round(p.y,6)] for p in row] for row in faces]
 
 def landmarks(key,kind):
-    target=CACHE/(key+'.'+kind+'.json')
+    target=CACHE/(analysis_id(key)+'.'+kind+'.json')
     with io_lock:
         if target.exists():return json.loads(target.read_text())
+    # Keep the public two-coordinate format and share the confidence-aware fit.
+    if kind=='pose':
+        return [[p[:2] for p in row] for row in landmarks(key,'pose_fit')]
     result=mp_data(key,kind)
     if result:
         import uuid

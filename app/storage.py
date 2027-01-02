@@ -11,7 +11,7 @@ from .state import db
 # Exact formats produced by media.proxy/read_raw, vision and library.thumb.
 # Worker directories, temporary writes, unknown files and all links are excluded.
 CACHE_NAME = re.compile(
-    r'(?:[0-9a-f]{64}\.(?:(?:[0-9]+|raw)\.npy|hq1\.npz|(?:face|pose)\.json)'
+    r'(?:[0-9a-f]{64}\.(?:(?:[0-9]+|raw)\.npy|hq1\.npz|(?:face|pose|pose_fit)\.json)'
     r'|[0-9a-f]{32}-[0-9]+\.(?:thumb|jpg))'
 )
 

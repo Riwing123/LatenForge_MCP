@@ -97,6 +97,16 @@ def routes(push,live):
     def contexts(req:Request):
         agent(req)
         return bridge.contexts(target(req))
+    @api.get('/portrait-draft/{doc}')
+    def portrait_draft(doc:str,rev:int,req:Request):
+        # Only a newly opened, bound panel can offer an unsent selection.
+        # Never return general agent contexts, private guides or other photos.
+        thread=target(req)
+        if not thread or 'x-pc-panel' not in req.headers:return None
+        last=next((e for e in bridge.contexts(thread) if e['doc']==doc),None)
+        if last and last['rev']==rev and last['tool']=='修形' and last.get('portrait'):
+            return dict(person=last['person'],portrait=last['portrait'])
+        return None
     @api.get('/overview')
     def overview(req:Request):
         thread=target(req)

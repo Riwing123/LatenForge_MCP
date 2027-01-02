@@ -63,7 +63,7 @@ def check(src,folder):
     pp3=rt.export(edited)
     dest=folder/'official.tif'
     timed('official_replay',lambda:subprocess.run(
-        [rt.CLI,'-q','-Y','-t','-b32','-o',dest,'-p',pp3['path'],'-c',src],
+        [HOME/'rawtherapee-cli.exe','-q','-Y','-t','-b32','-o',dest,'-p',pp3['path'],'-c',src],
         check=True,timeout=240,cwd=HOME,env=environment(folder),capture_output=True))
     source=media.array(edited['state']['rt']['wide'])
     with tifffile.TiffFile(dest) as f:

@@ -54,6 +54,23 @@ def test_large_radius_small_dimensions(shape,monkeypatch):
     assert np.array_equal(masks._finish(a,200,False)[0],b)
 
 
+def test_resized_mask_reuses_immutable_tiles(monkeypatch):
+    src=np.random.default_rng(20).integers(0,65536,(601,980),dtype='uint16')
+    reads=[]
+    def read(key):
+        reads.append(key)
+        return src
+    monkeypatch.setattr(masks,'array',read)
+    d=dict(w=980,h=601)
+    m=spec(asset='cached-preview',invert=True)
+    expected=65535-cv.resize(src,(485,297),interpolation=cv.INTER_AREA)
+    first=masks.alpha(m,d,485,297)
+    assert np.array_equal(first,expected)
+    first.fill(0)
+    assert np.array_equal(masks.alpha(m,d,485,297),expected)
+    assert reads==['cached-preview']
+
+
 def test_sampling_absolute_coordinates(monkeypatch):
     src=np.random.default_rng(18).integers(0,65536,(211,501),dtype='uint16')
     monkeypatch.setattr(masks,'array',lambda _:src)

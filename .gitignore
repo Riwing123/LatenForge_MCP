@@ -13,6 +13,16 @@ web/portrait-local/
 build/
 *.pyc
 
+# Keep private, standalone portrait tools out of source distributions.
+/PortraitLab/
+/web/PortraitStudy.tsx
+/web/study.css
+/app/portrait_taste.py
+/scripts/portrait_study_e2e.py
+/scripts/portrait_study/editorial.json
+/scripts/portrait_study/prepare_editorial.py
+/docs/portrait-study.md
+
 
 # Personal data and machine-local configuration
 .codex/*

@@ -51,7 +51,7 @@ def inventory(*, direct_only=False):
          avoid='确认传感器过曝用 pc_raw；局部曝光和饱和度用蒙版及 tone.localEV、tone.localSat。',
          fallback='超出 RT 能力时可直接用 Studio.install 编写单图算法。由智能体自主选择。',
          call='pc_edit · patch.develop 或 op=develop, settings；pc_export · pp3',
-         missing=[] if rawtherapee.CLI.is_file() else ['rawtherapee-cli.exe'])
+         missing=[] if rawtherapee.WORKER.is_file() else ['lf-rt-engine.exe'])
     cmm=icc.runtime_status()
     tool('color', 'Little CMS 2', 'mm2/Little-CMS', '转换 ICC，检查裁切、色域、色差与印刷分色',
          when='跨软件交付、宽色域或印刷校样，或需定位颜色异常、量化色带和新增裁切。',

@@ -5,7 +5,8 @@ import './studio.css'
 import {InteractiveCanvas,Scene} from './InteractiveCanvas'
 import {Bridge,readField,updateFields,scenesFor} from './Bridge'
 import {PortraitPicker,PortraitControl} from './PortraitPicker'
-import {Category,Choice,pt} from './portrait'
+import {PortraitStatus,usePortraitModel,useRecentPortrait,DraftOffer,AxisValue,AxisPreview} from './PortraitAxes'
+import {axisChoice,Category,Choice,fields,pt} from './portrait'
 import {LiveStatus,useActivity} from './Activity'
 import {EditMark,EditStatus,useEditQueue} from './EditQueue'
 import {lang,tr,setLanguage} from './i18n'
@@ -71,9 +72,13 @@ function App(){
  const [history,L]=useState<any[]>([]),[exp,X]=useState(false),[job,W]=useState(''),[color,K]=useState('#d4e1eb')
  const [preview,V]=useState<any>({}),pr=useRef<any>({}),timer=useRef<any>(0),[note,T]=useState(''),[download,Z]=useState<any>(null)
  const [category,categoryTo]=useState<Category>('face')
- const [subject,setSubject]=useState({body:false,index:0,count:1})
+ const [subject,setSubject]=useState({body:false,index:0})
+ const [comparingAxes,compareAxes]=useState<AxisPreview>(null)
+ const body=category==='body'
+ const detection=usePortraitModel(doc,tool,body)
+ const {recent:recentPortrait,dismiss:dismissDraft}=useRecentPortrait(doc)
  function resetPortrait(){
-   setPortrait([]);categoryTo('face');setSubject({body:false,index:0,count:1})
+   setPortrait([]);categoryTo('face');setSubject({body:false,index:0})
  }
  useEffect(()=>{
    window.addEventListener('pc-panel',resetPortrait)
@@ -92,10 +97,27 @@ function App(){
  },[doc?.meta.id,docs.length])
  const trial=!reference&&proof.source==='current'&&live.follow&&!blocked&&!compare&&!diff&&!warpDiff&&!overlay&&mode==='pan'?live.activity?.operation?.preview:undefined
  const frame=trial&&trial.head===doc?.head&&trial.rev===doc.rev?trial:undefined
- const clear=()=>{pr.current={};V({});clearTimeout(timer.current)}
- const setDoc=(d:Doc)=>{
+ // Each release owns one history entry. Keep the next gesture responsive
+ // until the server acknowledges its predecessor's compare-and-swap.
+ type Batch={rev:number,items:{patch:any,title:string}[],done:Promise<void>}
+ const batches=useRef(new Map<string,Batch>())
+ function showPreview(){
+  const pending=batches.current.get(active.current?.meta.id||'')
+  if(!pending?.items.length){V(pr.current);return}
+  const merged:any={}
+  for(const p of [...pending.items.map(item=>item.patch),pr.current]){
+   for(const [key,value] of Object.entries(p)){
+    merged[key]=['develop','tone','params','mask'].includes(key)?{...merged[key],...value as object}:value
+   }
+  }
+  V(merged)
+ }
+ const clear=()=>{pr.current={};showPreview();clearTimeout(timer.current)}
+ const setDoc=(d:Doc,ack=false)=>{
   const old=active.current
   if(old?.meta.id===d.meta.id&&(old.rev>d.rev||(old.rev===d.rev&&old.panelRev>d.panelRev)))return
+  const sameHead=old?.meta.id===d.meta.id&&old.head===d.head
+  if(sameHead&&!old.state.rt.pending&&d.state.rt.pending&&d.rev===old.rev)return
   if(old?.meta.id===d.meta.id&&old.visual===d.visual&&old.panelRev<d.panelRev&&Object.keys(pr.current).length){
     deferred.current=d;return
   }
@@ -109,11 +131,24 @@ function App(){
    }
   }
   const editing=Object.keys(pr.current).length>0&&old?.meta.id===d.meta.id
-  if(editing&&old?.visual!==d.visual)E('照片已在另一端更新，未提交的预览已取消')
+  if(editing&&!ack&&!sameHead&&old?.visual!==d.visual)E('照片已在另一端更新，未提交的预览已取消')
   if(!editing)deferred.current=null
   active.current=d;D(d)
-  if(!editing||old?.visual!==d.visual)clear()
+  if(ack||sameHead&&editing)showPreview()
+  else if(!editing||old?.visual!==d.visual)clear()
  }
+ const refreshQuality=async(id:string,head:number,retry=false)=>{
+   try{
+    const next:Doc=await (retry?api('develop/'+id+'/retry',{head}):api('doc/'+id))
+    if(active.current?.meta.id===id&&active.current.head===head&&next.head===head)setDoc(next)
+   }catch(e:any){if(active.current?.meta.id===id)E(e.message)}
+ }
+ useEffect(()=>{
+   if(!doc?.state.rt.pending||doc.rtError)return
+   // Also covers a lost completion event or a server restart.
+   const id=setInterval(()=>refreshQuality(doc.meta.id,doc.head),2000)
+   return()=>clearInterval(id)
+ },[doc?.meta.id,doc?.head,doc?.state.rt.pending,doc?.rtError])
  function receiveReview(id:string,visual:string,schema:string,review:Doc['panelReview']){
    const current=active.current
    if(!current||current.meta.id!==id||current.visual!==visual||current.schema!==schema)return
@@ -188,9 +223,10 @@ function App(){
         return
       }
       if(m.event==='inbox')window.dispatchEvent(new Event('pc-inbox'))
+      if(m.event==='developed'&&m.head===active.current?.head)refreshQuality(m.doc,m.head)
       if(m.event==='panelReview')receiveReview(m.doc,m.visual,m.schema,m.review)
       if(m.event==='panel')open(m.doc)
-      if(m.event==='doc'&&m.rev>active.current!.rev&&(m.actor==='agent'||!writing.current)){
+      if(m.event==='doc'&&m.rev>active.current!.rev&&(m.actor==='agent'||(!writing.current&&!batches.current.has(m.doc)))){
         open(m.doc)
         if(m.actor==='agent'&&(m.op==='ui'||m.op==='custom'||m.op==='design'))T('智能面板已更新')
       }
@@ -201,10 +237,16 @@ function App(){
  useEffect(()=>{if(tool==='历史'&&doc)api('history/'+doc.meta.id).then(L).catch(e=>E(e.message))},[tool,doc?.rev,doc?.meta.id])
  useEffect(()=>{if(note){const t=setTimeout(()=>T(''),3500);return()=>clearTimeout(t)}},[note])
  const act:Act=async(op,title,extra={})=>{
+   const id=active.current?.meta.id
+   const batch=id&&batches.current.get(id)
+   if(batch){
+     await batch.done
+     if(active.current?.meta.id!==id||active.current.rev!==batch.rev||batch.items.length)return
+   }
    const d=active.current;if(!d||writing.current)return
    writing.current=true;W(title);E('')
    try{
-    const out=await api('change/'+d.meta.id,{op,title,base:d.rev,request:crypto.randomUUID(),...extra})
+    const out=await api('change/'+d.meta.id,{op,title,base:d.rev,request:crypto.randomUUID(),background:true,...extra})
     if(active.current?.meta.id===d.meta.id){
       setDoc(out)
       if(op==='segment'||op==='stroke'||op==='refine'||op==='matte')O(true)
@@ -226,17 +268,52 @@ function App(){
    if(next!=='智能')setColorTab(next)
    go(next==='智能'?'智能面板':'调色')
  }
- function edit(patch:any,title:string){return act('edit',title,{patch})}
+ async function submit(id:string,batch:Batch){
+   try{
+    while(batch.items.length){
+     const item=batch.items[0]
+     const out:Doc=await api('change/'+id,{op:'edit',base:batch.rev,request:crypto.randomUUID(),background:true,...item})
+     if(out.rev!==batch.rev+1)throw Error(tr('版本已更新，请重新观察'))
+     batch.rev=out.rev
+     batch.items.shift()
+     if(active.current?.meta.id===id)setDoc(out,true)
+    }
+   }catch(e:any){
+    if(active.current?.meta.id===id){
+     batches.current.delete(id)
+     E(e.message);clear();await open(id)
+    }
+   }finally{
+    if(batches.current.get(id)===batch)batches.current.delete(id)
+   }
+ }
+ function edit(patch:any,title:string,gesture=false){
+   const d=active.current
+   if(!d||writing.current)return Promise.resolve()
+   const id=d.meta.id
+   const batch=batches.current.get(id)
+   const immediate=gesture||patch.develop||patch.tone||patch.params||d.state.rt.pending
+   if(!batch&&(!immediate||patch.develop?.pp3||patch.develop?.profile))return act('edit',title,{patch})
+   if(batch){
+     batch.items.push({patch,title});showPreview()
+     return batch.done
+   }
+   const created:Batch={rev:d.rev,items:[{patch,title}],done:Promise.resolve()}
+   batches.current.set(id,created)
+   E('');showPreview()
+   created.done=submit(id,created)
+   return created.done
+ }
  function draft(key:string,item:any,label:string){
     if(writing.current||draggingSlider.current?.cancelled)return
-    pr.current={...pr.current,[key]:item};V(pr.current);clearTimeout(timer.current)
+    pr.current={...pr.current,[key]:item};showPreview();clearTimeout(timer.current)
     // Pointer drags end on release, even if the user pauses to inspect a frame.
     if(!draggingSlider.current)timer.current=setTimeout(()=>flush(label),600)
  }
  function cancelScene(){clear();if(deferred.current)setDoc(deferred.current)}
  function flush(title='调整参数'){
    if(!Object.keys(pr.current).length||writing.current)return
-   const v=pr.current;pr.current={};clearTimeout(timer.current);edit(v,title)
+   const v=pr.current;pr.current={};clearTimeout(timer.current);edit(v,title,true)
  }
  async function upload(files:FileList|null,asPatch=false){
    if(!files?.length)return
@@ -363,18 +440,22 @@ function App(){
    width={meta.w} height={meta.h} scale={scale} overlay={!!scene.overlay} lang={lang} controlLabels={doc.controlLabels}
    read={key=>readField(doc,preview,key)} change={patch=>{
      if(writing.current||active.current?.visual!==doc.visual)return
-     clearTimeout(timer.current);pr.current=updateFields(doc,pr.current,patch);V(pr.current)
+     clearTimeout(timer.current);pr.current=updateFields(doc,pr.current,patch);showPreview()
    }} finish={()=>flush(scene.label[lang])} cancel={cancelScene}/>
- const body=category==='body'
- const person=subject.body===body?subject.index:0
- const findPerson=<>
-   <button className="block" onClick={async()=>{try{
-     const f=await api('landmarks/'+meta.id+'?kind='+(body?'pose':'face'))
-     if(active.current?.meta.id!==meta.id)return
-     setSubject({body,index:0,count:f.length});T(tr('识别到')+' '+f.length+tr(body?' 个人体':' 张面孔'))
-   }catch(e:any){E(e.message)}}}><ScanFace/>{tr(body?'识别身体':'识别人脸')}</button>
-   {subject.body===body&&subject.count>1&&<select value={person} onChange={e=>setSubject({...subject,index:Number(e.target.value)})}>{Array.from({length:subject.count},(_,i)=><option key={i} value={i}>{tr("人物 ")}{i+1}</option>)}</select>}
- </>
+ const person=subject.body===body&&(!detection.model||subject.index<detection.model.people.length)?subject.index:0
+ const axisPatch=(values:AxisValue[])=>({master:s.master,values})
+ const axisValues:AxisValue[]=preview.axes?.values??(s.axes??[]).map(({id,side,value,person})=>({id,side,value,person}))
+ // Hold-to-compare is a display-only patch. Keep the saved history, the
+ // pending slider draft, other subjects and the agent's warp unchanged.
+ const available=detection.model?.people[person]??{}
+ const inScope=(v:AxisValue)=>v.person===person&&fields[v.id]?.body===body
+ const scoped=axisValues.filter(inScope)
+ const localChoices=scoped.map(axisChoice)
+ const withoutSubject=axisValues.filter(v=>!inScope(v))
+ const legacyAxes=(s.axes??[]).filter(v=>inScope(v)&&(v.version??1)<4&&available[v.id]?.includes(v.side)).length
+ const refitPatch={...axisPatch(axisValues),refit:person,refitModel:body?'pose':'face'}
+ const canvasPatch=tool==='修形'&&comparingAxes
+  ?{...preview,axes:comparingAxes==='refit'?refitPatch:axisPatch(withoutSubject)}:preview
  // Saved layouts from the old picker have no bindings. Show the existing
  // editor once if the layout doesn't already expose the plan.
  const legacyPortrait=doc.ui.some(b=>b.type==='WarpEditor'||b.bind?.startsWith('warp.')||(b.type==='Portrait'&&b.bind))
@@ -415,7 +496,7 @@ function App(){
      <ColorPanel key={meta.id} {...{doc,act,proof,canvas,setCanvas}} setProof={q=>{
        if(q.picking||((q.source==='current')!==(proof.source==='current')))C(false)
        setProof(q)
-     }} save={edit} drafting={Object.keys(preview).length>0} openRaw={()=>go('暗房')}/>
+     }} save={edit} drafting={!!s.rt.pending||Object.keys(preview).length>0} openRaw={()=>go('暗房')}/>
      {proof.source==='current'&&<Histogram values={hist} meta={meta}/>}
      {lutPanel}
     </>}
@@ -445,8 +526,19 @@ function App(){
    <button className="block" disabled={!hasMask(mask)&&!s.protection} onClick={()=>act(s.protection?'unlock':'protect','保护区域')}>{s.protection?<Unlock/>:<Lock/>}{tr(s.protection?'解除保护':'锁定选区内的像素')}</button>
  </>}
  {tool==='修形'&&<>
-  <PortraitPicker current={category} choices={portrait} update={(c,next)=>{categoryTo(c);setPortrait(next)}}/>
-  {findPerson}
+  <PortraitStatus {...detection} body={body} person={person} changed={scoped.length}
+    choose={index=>{setSubject({body,index});setPortrait([])}}
+    legacy={legacyAxes} refit={()=>edit({axes:refitPatch},ct('更新此人直调算法','Update direct edits'),true)}
+    comparing={comparingAxes} compare={compareAxes}
+    reset={()=>{setPortrait([]);edit({axes:axisPatch(withoutSubject)},ct('重置此人调整','Reset subject'),true)}}/>
+  {recentPortrait&&!portrait.length&&(detection.model||detection.error)&&
+   <DraftOffer draft={recentPortrait} person={person} body={body} available={available} values={axisValues}
+     apply={v=>edit({axes:axisPatch(v)},ct('应用人像草稿','Apply portrait draft'),true)}
+     restore={setPortrait} dismiss={dismissDraft}/>}
+  <PortraitPicker current={category} choices={portrait} person={person} values={axisValues}
+    available={available} loading={!detection.model&&!detection.error}
+    edit={(v,title,commit)=>commit?edit({axes:axisPatch(v)},title,true):draft('axes',axisPatch(v),title)}
+    finish={flush} update={(c,next)=>{categoryTo(c);setPortrait(next)}}/>
   <h2>{tr("局部修形")}</h2>
   {editor}
   <div className="options"><button className={mode==='warp'?'selected':''} onClick={()=>M('warp')}><Move/>{tr("拖动形变")}</button><button className={mode==='pan'?'selected':''} onClick={()=>M('pan')}><Hand/>{tr("平移")}</button></div>
@@ -509,12 +601,17 @@ function App(){
      </button>
    })}</nav>
    <section className="viewer" ref={viewer}>
-    <Canvas reference={tool==='暗房'?reference:''} proof={proof} onSample={samplePhoto} canvas={canvas} frame={frame} renderScenes={scale=>tool==='智能面板'&&pins&&scenes.filter(v=>v.overlay).map(v=>interactive(v,scale))} vectors={vectors} warpDiff={!!plan&&warpDiff} region={region} key={meta.id} doc={doc} act={act} tool={tool} mode={mode} overlay={overlay} size={size} showDiff={diff} selected={selected} select={I} prompts={prompts} setPrompts={G} focus={focus} compare={compare} setCompare={C} buttons={zoom} report={E} hist={H} busy={!!job} patch={preview}/>
+    {doc.rtError&&<div className="rtFailure" role="alert">{doc.rtError}
+      <button onClick={()=>refreshQuality(meta.id,doc.head,true)}>{ct('重试显影','Retry development')}</button>
+      <button onClick={()=>act('undo','撤销')}>{tr('撤销')}</button>
+    </div>}
+    <Canvas reference={tool==='暗房'?reference:''} proof={proof} onSample={samplePhoto} canvas={canvas} frame={frame} renderScenes={scale=>tool==='智能面板'&&pins&&scenes.filter(v=>v.overlay).map(v=>interactive(v,scale))} vectors={vectors} warpDiff={!!plan&&warpDiff} region={region} key={meta.id} doc={doc} act={act} tool={tool} mode={mode} overlay={overlay} size={size} showDiff={diff} selected={selected} select={I} prompts={prompts} setPrompts={G} focus={focus} compare={compare} setCompare={C} buttons={zoom} report={E} hist={H} busy={!!job} patch={canvasPatch}/>
     <LiveStatus activity={live.activity} trial={!!frame}/>
    </section>
    <aside ref={inspector}><Bridge viewer={viewer} follow={live.follow} toggleFollow={live.toggle} doc={doc} key={meta.id+panelKey}
      tool={tool} person={person} point={selected}
-     portrait={tool==='修形'?portrait:[]}
+     portrait={tool==='修形'?portrait:[]} applied={tool==='修形'?localChoices:[]} body={body}
+     saving={!!job||!!Object.keys(preview).length}
      clearPreset={c=>setPortrait(old=>old===portrait?(c?old.filter(item=>item!==c):[]):old)}
      region={region} report={E} show={()=>{setPromptOpen(false);go('智能面板')}}/>
     <fieldset key={tool} disabled={!!job}

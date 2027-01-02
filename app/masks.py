@@ -156,7 +156,9 @@ def alpha(m,d,w,h,rect=None):
     inverse=m['invert']
     strokes=[_stroke(s,sx,sy) for s in m['strokes'] if s['opacity']]
     src=None
-    if not strokes and m['asset'] and not radius:
+    # Native-size crops can copy directly. A preview must reuse the existing
+    # tile cache instead of downsampling the entire mask on every RT frame.
+    if not strokes and m['asset'] and not radius and (w,h)==(d['w'],d['h']):
         src=_source(m['asset'],w,h)
         if src.shape==(h,w):
             return _finish(src[y:y+th,x:x+tw].copy(),0,inverse)[0]

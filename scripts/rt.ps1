@@ -1,4 +1,4 @@
-# Pinned RawTherapee CLI and its profiles, Lensfun and Little CMS. No system install.
+# Pinned RT profiles, Lensfun and Little CMS. CLI is for independent QA only.
 $ErrorActionPreference='Stop'
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 function Save-VerifiedRuntime([string]$Url,[string]$File,[string]$Sum) {
@@ -14,4 +14,4 @@ Save-VerifiedRuntime 'https://github.com/UserUnknownFactor/innoextract_win/relea
 Expand-Archive .runtime/inno.zip -DestinationPath .runtime/inno -Force
 $tool=(Get-ChildItem .runtime/inno -Filter innoextract.exe -Recurse)[0]
 & $tool.FullName -e -d .runtime/rawtherapee .runtime/RawTherapee-5.13.exe
-if ($LASTEXITCODE -or !(Test-Path .runtime/rawtherapee/app/rawtherapee-cli.exe)){throw 'RawTherapee setup failed'}
+if ($LASTEXITCODE -or !(Test-Path .runtime/rawtherapee/app/liblcms2-2.dll) -or !(Test-Path .runtime/rawtherapee/app/profiles)){throw 'RawTherapee setup failed'}

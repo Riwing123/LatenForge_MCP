@@ -874,7 +874,7 @@ def test_preference_index_validation(empty_preferences):
 def test_local_inventory_is_passive_and_reports_each_model(tmp_path,monkeypatch):
     from app import prompts,local_tools as tools
     monkeypatch.setattr(tools.vision,'MODELS',tmp_path)
-    monkeypatch.setattr(tools.rawtherapee,'CLI',tmp_path/'rawtherapee-cli.exe')
+    monkeypatch.setattr(tools.rawtherapee,'WORKER',tmp_path/'lf-rt-engine.exe')
     monkeypatch.setattr(tools.icc,'runtime_status',lambda:dict(loaded=False,missing=['liblcms2-2.dll']))
     monkeypatch.setattr(tools,'find_spec',lambda name:True)
     monkeypatch.setattr(tools.inference,'status',lambda:dict(requested='cpu',sessions={}))
@@ -899,8 +899,8 @@ def test_local_inventory_is_passive_and_reports_each_model(tmp_path,monkeypatch)
         assert set(guide)=={'purpose','when','input','output','avoid','fallback','call'}
         assert guide=={k:inventory[name][k] for k in guide}
     assert inventory['Little CMS 2']['status']=='missing'
-    assert 'rawtherapee-cli.exe' in inventory['RawTherapee']['missing']
-    (tmp_path/'rawtherapee-cli.exe').write_bytes(b'example')
+    assert 'lf-rt-engine.exe' in inventory['RawTherapee']['missing']
+    (tmp_path/'lf-rt-engine.exe').write_bytes(b'example')
     monkeypatch.setattr(tools.icc,'runtime_status',lambda:dict(loaded=True,missing=[]))
     managed=prompts.current()['tools']
     assert 'pc_sample' in managed['Little CMS 2']['call']
@@ -1132,11 +1132,291 @@ def test_portrait_selection_round_trip(d):
     job=bridge.claim(key=key,thread=a)
     assert not bridge.claim(key=key,thread=a)
     assert job['portrait']==expected and not job['preset']
+    guide=job['photoGuidance']['portraitGuide']
+    assert list(guide['features'])==['lip.petal','face.jaw_width']
+    assert guide['selections'][1]==dict(index=1,id='face.jaw_width',side='left',direction='收窄',strength=12,reference=.2796,q=-.002796)
     assert get(doc)['rev']==d['rev'] and get(doc)['state']==d['state']
     cmd(d,event=dict(job,receipt='ok'),patch={'develop':{'exposure':.1}})
     receipt=bridge.recent(doc,a)[0]
     assert receipt['status']=='done' and receipt['receipt']=='ok' and receipt['portrait']==expected
     assert bridge.enqueue(data,a)==(receipt,False) and not bridge.recent(doc,b)
+
+def test_direct_axes_are_server_resolved_and_history_independent(d,monkeypatch):
+    from app import portrait_axes
+    real = get(d['meta']['id'])
+    base = real['state']['master']
+    template = dict(x=400.,y=240.,dx=12.,dy=0.,r=95.,ry=70.,power=2,angle=16.)
+    people=[{}, {'face.jaw_width':{'left':[template]},'mouth.smile':{'both':[template]}}]
+    monkeypatch.setattr(portrait_axes,'prepare',lambda *a:people)
+    assert portrait_axes.available(d,'face')['people']==[{}, {'face.jaw_width':['left'],'mouth.smile':['both']}]
+    control=dict(id='face.jaw_width',side='left',person=1,value=-50)
+    change=dict(axes=dict(master=base,values=[control]))
+    manual=[dict(name='manual',x=300,y=300,dx=0,dy=3,r=30)]
+    d=cmd(d,patch=dict(points=manual))
+    before=render(d,0)
+    trial=clean_preview(d,change)
+    assert not get(d['meta']['id'])['state']['axes']
+    assert trial['state']['axes'][0]['pulls'][0]['dx']==-6
+    assert template['dx']==12
+    for bad in [dict(control,pulls=[]),dict(control,person=0),dict(control,value=-101),
+                dict(control,side='right'),dict(control,id='style.bold'),dict(control,id='mouth.smile',side='both')]:
+        with pytest.raises(ValueError):
+            clean_preview(d,dict(axes=dict(master=base,values=[bad])))
+    with pytest.raises(ValueError):
+        clean_preview(d,dict(axes=dict(master='stale',values=[control])))
+    with pytest.raises(ValueError):
+        clean_preview(d,dict(axes=dict(master=base,values=[control,control])))
+    done=cmd(d,actor='user',patch=change)
+    assert done['state']['points']==d['state']['points'] and done['rev']==d['rev']+1
+    monkeypatch.setattr(portrait_axes,'prepare',lambda *a:pytest.fail('replayed history must not need models'))
+    full=render(done,0)
+    assert np.array_equal(full,render(trial,0)) and not np.array_equal(full,before)
+    assert np.array_equal(full[190:330,300:470],render(done,rect=(300,190,170,140)))
+    assert np.array_equal(full[:,:260],before[:,:260])
+    undo=cmd(done,'undo','user')
+    assert np.array_equal(before,render(undo,0))
+    assert np.array_equal(full,render(cmd(undo,'redo','user'),0))
+
+
+@pytest.mark.parametrize('device',['cpu','gpu'])
+def test_direct_curves_mixed_with_masked_agent_plan(d,monkeypatch,device):
+    from app import portrait_axes as axes
+    monkeypatch.setenv('PHOTOCORE_DEVICE',device)
+    plan=proposal()
+    mask=np.zeros((641,1025),'uint16')
+    mask[:,:440]=65535
+    mask[:,440:520]=32768
+    plan['scope']=put(mask)
+    plan['pins'].append(dict(x=730,y=215,r=70,core=1))
+    d=cmd(d,'design',plan=plan)
+    d=cmd(d,patch=dict(points=[dict(x=620,y=425,r=22,dx=8,dy=-1)]))
+    before=render(d,0)
+    def stroke(side,x,delta):
+        return dict(side=side,pitch=.92,tangent=[0,1],delta=[delta,0],locks=[[x,285,11,17]],
+                    path=[[x+off,y,q,80,72] for off,y,q in
+                          [(3,95,0),(0,158,.72),(0,215,1),(0,278,.84),(12,350,0)]])
+    left,right=stroke('left',220,14),stroke('right',730,-14)
+    templates={'face.slim':dict(both=[left,right],left=[left],right=[right])}
+    monkeypatch.setattr(axes,'prepare',lambda *a:[templates])
+    pair=dict(person=0,id='face.slim',side='both',value=82)
+    def patch(*settings):
+        return dict(axes=dict(master=d['state']['master'],values=list(settings)))
+    preview=clean_preview(d,patch(pair))
+    saved=cmd(d,actor='user',patch=patch(pair))
+    row=saved['state']['axes'][0]
+    assert row['version']==2 and row['gain']==axes.response(82) and len(row['strokes'])==2
+    split=clean_preview(saved,patch(dict(pair,side='left',value=-90),dict(pair,side='right')))
+    assert split['state']['axes'][1]['strokes']==[row['strokes'][1]]
+    monkeypatch.setattr(axes,'prepare',lambda *a:pytest.fail('history must not refit'))
+    full=render(saved,0)
+    assert np.array_equal(full,render(preview,0))
+    # Direct edits cross an agent pin and a zero mask. A stroke's own
+    # lock, the masked agent grid and the separate manual point are retained.
+    assert full[215,730,0]>before[215,730,0]+450
+    assert full[215,220,0]<before[215,220,0]-450
+    assert np.array_equal(full[285,730],before[285,730])
+    assert np.array_equal(full[:,430:640],before[:,430:640])
+    assert np.array_equal(full[:,640:],render(split,0)[:,640:])
+    for x,y,w,h in ((10,0,245,355),(315,117,457,197),(647,175,160,105),(800,351,90,70)):
+        assert np.array_equal(full[y:y+h,x:x+w],render(saved,rect=(x,y,w,h)))
+    undo=cmd(saved,'undo','user')
+    assert np.array_equal(before,render(undo,0))
+    assert np.array_equal(full,render(cmd(undo,'redo','user'),0))
+
+
+def test_composite_portrait_mask_history_and_regions(d,monkeypatch):
+    from app import portrait_axes as axes
+    from app.portrait_recipes import Book
+    from app.portrait_fx import Matte
+    book=Book(316,np.array([1.,0.]),1025,641)
+    book.move('style.bold',(245,211),111,109,(11,0))
+    alpha=np.zeros((641,1025),'uint8')
+    alpha[120:260,642:719]=255
+    mask=Matte(alpha)
+    book.light('style.bold',(687,209),138,130,mask,'tone',5)
+    book.light('lines.neck',(931,502),40,32,mask,'crease',.35)
+    assert 'lines.neck' not in book.rows and mask.key is None
+    monkeypatch.setattr(axes,'prepare',lambda *a:[book.rows])
+    bold=dict(id='style.bold',person=0,side='both',value=67)
+    def patch(*items):
+        return dict(axes=dict(master=d['state']['master'],values=list(items)))
+    with pytest.raises(ValueError,match='同一预设组'):
+        clean_preview(d,patch(bold,dict(bold,id='style.youthful')))
+    before=render(d,0)
+    preview=clean_preview(d,patch(bold))
+    saved=cmd(d,actor='user',patch=patch(bold))
+    axis,=saved['state']['axes']
+    assert axis['version']==3 and axis['model']=='face' and axis['lenses']
+    assert axis['paints'][0]['mask']==mask.key and mask.key
+    monkeypatch.setattr(axes,'prepare',lambda *a:pytest.fail('saved layers must not need detection'))
+    after=render(saved,0)
+    assert np.array_equal(after,render(preview,0))
+    assert after[211,245,0]<before[211,245,0]-300
+    assert after[209,687,0]>before[209,687,0]+500
+    assert np.array_equal(after[209,761],before[209,761])
+    assert np.array_equal(after[150:376,74:872],render(saved,rect=(74,150,798,226)))
+    assert np.array_equal(tifffile.imread(export(saved,'tif')['path']),after)
+    restored=cmd(saved,'undo','user')
+    assert np.array_equal(render(restored,0),before)
+    assert np.array_equal(render(cmd(restored,'redo','user'),0),after)
+
+
+def test_portrait_filter_tile_halo():
+    from app.portrait_fx import paint
+    rgb=np.random.default_rng(5).random((393,551,3),dtype=np.float32)
+    actions=[dict(op=op,params=(.5,0,0),area=[267,217,259,197,1,0,.56],side='both')
+             for op in ('smooth','volume','shine','balance','texture','tone')]
+    axes=[dict(person=0,id='finish.cream',pitch=.86,gain=.6,paints=actions)]
+    args=(rgb,axes,551,393,dict(w=551,h=393))
+    assert np.allclose(paint(*args),paint(*args,block=146),rtol=0,atol=2e-6)
+
+
+def test_pose_guard_and_separate_models(d,monkeypatch):
+    from app import portrait_axes as axes
+    from app.portrait_recipes import pose_recipes
+    p=np.ones((33,3))
+    p[[0,11,12,23,24,25,26,27,28],:2]=[
+        [465,88],[391,164],[535,164],[408,339],[513,339],
+        [415,446],[499,447],[424,589],[505,595]]
+    p[[13,14,15,16],2]=0
+    body=pose_recipes(p,1025,641)
+    assert 'body.waist' in body and 'body.leg_length' in body and 'body.arm' not in body
+    p[28,2]=.14
+    assert 'body.leg_length' not in pose_recipes(p,1025,641)
+    assert not pose_recipes(p,1025,641,single=False)
+    monkeypatch.setattr(axes,'prepare',lambda master,meta,kind:[body] if kind=='pose' else [{}])
+    req=dict(master=d['state']['master'],values=[dict(person=0,id='body.waist',side='both',value=70)])
+    shaped=clean_preview(d,dict(axes=req))
+    assert shaped['state']['axes'][0]['model']=='pose'
+    assert not np.array_equal(render(shaped,0),render(d,0))
+
+
+def test_portrait_free_text_and_refine_baseline(d):
+    from app import portrait
+    axes=[dict(id='style.fresh',person=0,side='both',value=53,version=3,model='face')]
+    options=[dict(group='修脸 · 脸型',label='少年感',side='both',value=53),
+             dict(group='修脸 · 面部',label='黄金侧颜',side='both',value=35)]
+    guide=portrait.guidance(options)
+    context=portrait.request_context(axes,options,guide,0,'','修形')
+    assert context['mode']=='refine' and context['applied']==[0] and context['pending']==[1]
+    assert context['baseline']==axes
+    assert portrait.request_context(axes,options,guide,1,'','修形')['pending']==[0,1]
+    data=dict(intent(d,'edit'),tool='修形',portraitModel='face',prompt='有点英气，保留肤质，不要幼态')
+    public,created=bridge.enqueue(data,'free-portrait-test')
+    assert created and not public['portrait'] and 'photoGuidance' not in public
+    ticket=bridge.claim(key=data['id'],thread='free-portrait-test')
+    assert 'portraitGuide' not in ticket['photoGuidance']
+    ctx=ticket['photoGuidance']['portraitContext']
+    assert ctx['mode']=='free' and not ctx['applied'] and not ctx['pending']
+    assert ctx['model']=='face' and '修脸 · 脸型' in ctx['library']
+    assert list(ctx['references']['features'])==['style.bold']
+    assert not (portrait._TERMS.keys()-portrait.FEATURES.keys())
+
+
+def test_portrait_direction_preferences_and_agent_snapshot(d):
+    from app import portrait_preferences as prefs
+    def setting(level,amount):
+        return dict(uid='face.slim',level=level,amount=amount,detail=120)
+    saved=[setting(50,110),setting(50,155),setting(50,70),setting(-25,64)]
+    with db(True) as c:
+        c.execute('INSERT OR REPLACE INTO portrait_taste VALUES(1,?,?)',(5,dump(saved)))
+    try:
+        assert prefs.gains()=={('face.slim',False):(1.1,1.2),('face.slim',True):(.64,1.2)}
+        event=dict(intent(d,'edit'),tool='修形',prompt='自然一点，保留原本脸型')
+        public,_=bridge.enqueue(event,'taste-free-test')
+        assert not public['portrait'] and 'taste' not in public
+    finally:
+        with db(True) as c:c.execute('DELETE FROM portrait_taste')
+    assert prefs.gains()=={}
+    ticket=bridge.claim(key=event['id'],thread='taste-free-test')
+    context=ticket['photoGuidance']['portraitContext']
+    assert context['mode']=='free' and not context['applied'] and not context['pending']
+    assert context['taste']['revision']==5
+    assert [v['strength'] for v in context['taste']['preferences']]==[1.1,.64]
+    assert get(d['meta']['id'])['rev']==d['rev']
+    bridge.finish(event['id'],ticket['lease'],'cancelled')
+
+
+def test_fitted_branches_and_mesh_round_trip(d,monkeypatch):
+    from app import portrait_atlas as atlas, portrait_axes as axes, portrait
+    from app.portrait_assets import transient,put as stash
+    signed={k for k,f in portrait.FEATURES.items() if f.get('ends')}
+    assert len(signed)==47 and signed-set(atlas.ROUTES)==set(atlas.REVERSE)
+    for uid in signed-set(atlas.REVERSE):
+        positive,negative=atlas.sources(uid),atlas.sources(uid,True)
+        assert positive and negative and {n for n,_ in positive}.isdisjoint(n for n,_ in negative)
+    assert len({tuple(atlas.sources(uid)) for uid in ('style.fresh','style.bold','style.youthful')})==3
+    assert len(set(atlas.ROUTES)|set(atlas.MIX)|{'contour.balance_chin'})==69
+    with transient({}):
+        x=np.zeros((50,50,2),'float16')
+        x[10:40,10:40,0]=.001
+        asset=stash(x)
+        mesh=dict(asset=asset,origin=(12,20),side='left',pitch=2.,weight=1.)
+        layer=dict(id='face.slim',side='left',person=0,version=4,model='face',value=50,
+                   pitch=2.,meshes=[mesh],gain=.5,basis=[0.,1.],vertical=1.,tuning=[1.,1.],
+                   lenses=[],paints=[],strokes=[])
+        _,l,t,f=next(atlas.mesh_grids([layer]))
+        assert (l,t)==(12,20)
+        assert f[25,25,0]==0 and f[25,25,1]==pytest.approx(.176,abs=.001)
+        assert not f[0,0].any()
+        d['state']['axes']=[layer]
+        monkeypatch.setattr(axes,'prepare',lambda *a:pytest.fail('frozen layer must replay'))
+        assert axes.resolve(d,dict(master=d['state']['master'],values=[
+            dict(person=0,id='face.slim',side='left',value=50)]))==[layer]
+        assert portrait.request_context([layer],[],None,0,'','修形')['baseline'][0]['tuning']==[1.,1.]
+
+
+def test_direct_response_and_v1_split_without_refitting(d,monkeypatch):
+    from app import portrait_axes as axes
+    samples=np.array([axes.response(k) for k in range(-100,101)])
+    assert samples[0]==-1 and samples[-1]==1 and samples[100]==0
+    assert np.all(np.diff(samples)>0) and np.allclose(samples,-samples[::-1])
+    monkeypatch.setattr(axes,'prepare',lambda *a:pytest.fail('preserve an untouched historical side'))
+    old=dict(id='eye.width',side='both',person=0,value=46)
+    d['state']['axes']=[dict(old,pulls=[dict(x=x,y=130,r=25,dx=2) for x in [120,180,330,390]])]
+    result=axes.resolve(d,dict(master=d['state']['master'],values=[dict(old,side='right')]))
+    assert [p['x'] for p in result[0]['pulls']]==[330,390]
+    assert len(d['state']['axes'][0]['pulls'])==4
+
+
+def test_portrait_guide_frozen_and_private(d,monkeypatch):
+    from app import portrait, prompts
+    import mcp_bridge
+    item=dict(group='修脸 · 脸型',label='幼态',value=35)
+    data=dict(intent(d,'edit'),portrait=[item],prompt='保留下巴',preset='jaw')
+    key=data['id']
+    uid='style.youthful'
+    original=portrait.FEATURES[uid]['goal']
+    strength=portrait.FEATURES[uid]['technical']['strength']
+    radius=portrait.FEATURES[uid]['calibration']['radius']
+    assert mcp_bridge.pc_portrait_features(uid)['features'][0]['goal']==original
+    public,created=bridge.enqueue(data,'this-chat')
+    assert created and 'photoGuidance' not in public
+    monkeypatch.setitem(portrait.FEATURES[uid],'goal','later revision')
+    monkeypatch.setitem(portrait.FEATURES[uid]['technical'],'strength','later formula')
+    monkeypatch.setitem(portrait.FEATURES[uid]['calibration'],'radius',0)
+    assert bridge.enqueue(data,'this-chat')==(public,False)
+    assert not bridge.claim(key=key,thread='another-chat')
+    claimed=bridge.claim(key=key,thread='this-chat')
+    guide=claimed['photoGuidance']['portraitGuide']
+    assert list(guide['features'])==[uid] and guide['features'][uid]['goal']==original
+    assert guide['version']==4 and guide['features'][uid]['technical']['strength']==strength
+    assert guide['features'][uid]['calibration']['radius']==radius>0
+    assert set(guide['geometry']['face']['paths'])=={'oval','brow','eye','iris','nose'}
+    assert guide['selections'][0]['q']==.014 and guide['targets']
+    assert guide['selections'][0]['reference']==1.4 and claimed['prompt']=='保留下巴'
+    assert 'portraitGuide' not in prompts.current()
+    for visible in (bridge.recent(data['doc'],'this-chat'),bridge.dispatch_status(key),
+                    bridge.finish(key,claimed['lease'],'failed','test')):
+        assert 'portraitGuide' not in dump(visible) and original not in dump(visible)
+        assert strength not in dump(visible)
+    # A ticket queued before the feature catalog remains readable as originally sent.
+    old,_=bridge.enqueue(dict(data,id=uuid.uuid4().hex))
+    with db(True) as c:
+        c.execute("UPDATE inbox SET data=json_remove(data,'$._photoGuidance.portraitGuide') WHERE id=?",(old['id'],))
+    read=bridge.claim(key=old['id'])
+    assert 'portraitGuide' not in read['photoGuidance'] and read['portrait']==old['portrait']
+    bridge.finish(old['id'],read['lease'],'failed','test')
 
 def test_portrait_legacy_retry_and_shared_panel(d):
     data=dict(intent(d,'edit'),preset='jaw',prompt='')
@@ -1151,7 +1431,7 @@ def test_portrait_legacy_retry_and_shared_panel(d):
     with pytest.raises(ValueError):bridge.enqueue(dict(intent(d,'edit'),prompt='',portrait=[]))
     panel,_=bridge.enqueue(dict(intent(d),preset='磨皮',portrait=[choice]))
     shared=bridge.claim('panel',panel['id'])
-    assert not shared['portrait'] and not shared['preset']
+    assert not shared['portrait'] and not shared['preset'] and 'photoGuidance' not in shared
     bridge.finish(panel['id'],shared['lease'],'cancelled')
 
 def test_portrait_limits():
@@ -1209,6 +1489,11 @@ def test_panel_submit_is_scoped_and_commits_once(tmp_path,monkeypatch,selection)
         current=client.get('/api/bridge/contexts',headers=agent(a)).json()[0]
         assert current['client']==context['client'] and current['portrait']==selection.get('portrait',[])
         assert not client.get('/api/bridge/contexts',headers=agent(b)).json()
+        def previous(headers,rev):
+            return client.get('/api/bridge/portrait-draft/'+doc+'?rev='+str(rev),headers=headers).json()
+        assert previous(left,d['rev'])==(dict(person=0,portrait=context['portrait']) if selection else None)
+        assert previous(right,d['rev']) is None and previous(bad,d['rev']) is None
+        assert previous(left,d['rev']+1) is None
         assert post('bridge/submit',body,left).status_code==200
         assert post('bridge/submit',dict(body,id=uuid.uuid4().hex),left).status_code==409
         assert deliveries==[(key,a,server.PORT)]
@@ -1444,6 +1729,295 @@ def test_lease_recovery_and_pause(d):
     assert get(a['doc'])['panelRev']==0
 
 
+def test_preview_gpu_display_and_mask(monkeypatch):
+    from app import compute,icc
+    rng=np.random.default_rng(6)
+    src=rng.integers(0,65536,(273,321,3),dtype=np.uint16)
+    mask=rng.integers(0,65536,src.shape[:2],dtype=np.uint16)
+    monkeypatch.setenv('PHOTOCORE_DEVICE','cpu')
+    assert compute.try_preview(src) is None
+    linear=icc.convert(src,'srgb','linear-rec2020',np.float32)
+    expected=_preview_mask_cpu(linear,mask)
+    monkeypatch.setenv('PHOTOCORE_DEVICE','gpu')
+    gpu=compute.try_preview(src)
+    if gpu is None:
+        assert os.getenv('PHOTOCORE_REQUIRE_GPU')!='1',compute.status()
+        pytest.skip('No OpenCL preview on this host')
+    assert np.max(np.abs(gpu-linear))<1e-6
+    out=compute.try_preview(gpu,(mask,.35,-8))
+    assert out.dtype==np.uint16 and cv.absdiff(out,expected).max()<=12
+    wide=rng.uniform(-.15,1.5,src.shape).astype('float32')
+    assert cv.absdiff(compute.try_preview(wide),icc.convert(wide,'linear-rec2020','srgb')).max()<=12
+
+
+def test_preview_gpu_layer_cache_and_order(d,monkeypatch):
+    from app import compute,media
+    rng=np.random.default_rng(24)
+    mask=Mask(asset=media.put(rng.integers(0,65536,(641,1025),dtype=np.uint16)))
+    img=media.put(rng.integers(0,65536,(641,1025,3),dtype=np.uint16))
+    layers=[Layer(name=mode,mask=mask,mode=mode,rgb=img if i==1 else None,
+                  color='#4499bb',opacity=.71).model_dump()
+            for i,mode in enumerate(['normal','screen','multiply'])]
+    d['state']['layers']=layers
+    monkeypatch.setenv('PHOTOCORE_DEVICE','gpu')
+    before=compute.status().get('previewLayers',0)
+    for i in range(3):
+        if i==1:
+            layers.reverse()
+            layers[0]['opacity']=.21
+        if i==2:
+            layers[0]['mask']['invert']=True
+            layers[2]['color']='#73ccda'
+        hits=compute.status()['cacheHits']
+        preview=render(dict(d,_interactive=True),512)
+        status=compute.status()
+        if status.get('previewLayers',0)==before:
+            assert os.getenv('PHOTOCORE_REQUIRE_GPU')!='1',status
+            pytest.skip('No OpenCL layer preview on this host')
+        if i==1:assert status['cacheHits']>=hits+6
+        assert status['previewLayers']==before+3*(i+1)
+        assert cv.absdiff(preview,render(d,512)).max()<=3
+        assert compute.status()['previewLayers']==status['previewLayers']
+    monkeypatch.setenv('PHOTOCORE_DEVICE','cpu')
+    assert np.array_equal(render(dict(d,_interactive=True),512),render(d,512))
+
+
+def _preview_mask_cpu(linear,mask):
+    from app import pixels,icc
+    h,w=mask.shape
+    rgb=pixels._local(None,linear,(0,0,w,h),.35,-8,np.empty(0,np.float32),0,0,None,None,(0,0,0,0),mask)
+    return icc.convert(rgb,'linear-rec2020','srgb')
+
+
+def test_preview_raw_transport_scope_and_fallback(d,monkeypatch):
+    from app import compute,server
+    from types import SimpleNamespace as NS
+    doc=d['meta']['id']
+    req=NS(state=NS(actor='user',live=False))
+    body=dict(edge=389,draft=True,format='rgba',patch=dict(tone=dict(localEV=.7),mask=dict(invert=True)))
+    seen=[]
+    def unavailable(*args):
+        seen.append(True)
+        return None
+    monkeypatch.setattr(compute,'try_preview',unavailable)
+    monkeypatch.setenv('PHOTOCORE_DEVICE','cpu')
+    result=server.view(doc,body,req)
+    assert result.headers['X-Render-Quality']=='draft' and seen
+    seen.clear()
+    exact=render(clean_preview(d,body['patch']),389)
+    assert not seen
+    rgba=np.frombuffer(result.body,np.uint8).reshape(*exact.shape[:2],4)
+    assert np.all(rgba[:,:,3]==255)
+    assert np.array_equal(rgba[:,:,:3],cv.convertScaleAbs(exact,alpha=1/257.))
+    for override in [dict(draft=False),dict(edge=1400),dict(canvas='display-p3'),
+                     dict(rect=[1,2,5,5]),dict(source='proof')]:
+        with pytest.raises(ValueError,match='RGBA'):server.view(doc,{**body,**override},req)
+    req.state.actor='agent'
+    with pytest.raises(ValueError,match='RGBA'):server.view(doc,body,req)
+    assert server.view(doc,{**body,'format':'jpg'},req).headers['X-Render-Quality']=='final'
+    assert not seen and get(doc)['rev']==d['rev']
+
+
+def test_rt_resident_preview_scale_change(d):
+    from app import rawtherapee as rt
+    assert rt.WORKER.is_file()
+    stage=rt.staged
+    stage.close()
+    def draft(value,edge=512,moving=False):
+        return rt.develop(d['meta'],d['state'],value,draft=edge,moving=moving)['_draft']
+    try:
+        original=draft({'exposure':.4})
+        proc=stage.proc
+        assert not (stage.dir/'preview.rgb').exists() and not (stage.dir/'frame.pp3').exists()
+        before=stage.frames
+        assert np.array_equal(original,draft({'exposure':.4})) and stage.frames==before
+        assert max(draft({'exposure':.4},864).shape)==864 and stage.proc is proc
+        draft({'temperature':5300},moving=True)
+        assert stage.white_dirty
+        draft({'temperature':5300})
+        assert stage.action=='white' and not stage.white_dirty and stage.proc is proc
+    finally:
+        stage.close()
+    assert stage.shared is None
+
+
+def test_rt_background_history_and_quality(d,monkeypatch):
+    import app.rawtherapee as rt
+    from app import state
+    key=d['meta']['id']
+    real=rt.quality.run
+    def unexpected(*a,**kw):raise AssertionError('A gesture must never invoke full development')
+    monkeypatch.setattr(rt.quality,'run',unexpected)
+    a=cmd(d,actor='user',background=True,patch={'develop':{'exposure':.55}})
+    b=cmd(a,actor='user',background=True,patch={'develop':{'contrast':8}})
+    assert b['state']['develop']['exposure']==.55 and b['state']['develop']['contrast']==8
+    assert not b['state']['master'] and b['state']['rt']['pending']
+    assert b['rev']==d['rev']+2
+    with pytest.raises(Conflict):cmd(d,actor='user',background=True,patch={'develop':{'exposure':1}})
+    with pytest.raises(Conflict):cmd(d,patch={'develop':{'exposure':1}})
+    with pytest.raises(ValueError):cmd(b,actor='user',background=True,patch={'develop':{'exposure':10}})
+    undo=cmd(b,'undo',actor='user',background=True)
+    assert undo['head']==a['head'] and undo['state']==a['state']
+    redo=cmd(undo,'redo',actor='user',background=True)
+    assert redo['head']==b['head']
+    monkeypatch.setattr(rt.quality,'run',real)
+    state.materialize(a)
+    assert get(key,resolve=False)['state']==b['state']
+    ready=get(key)
+    assert ready['head']==b['head'] and ready['rev']==redo['rev']
+    assert not rt.pending(ready['state'])
+    full=clean_preview(d,{'develop':{'exposure':.55,'contrast':8}})
+    assert ready['state']['master']==full['state']['master']
+    assert ready['state']['rt']['wide']==full['state']['rt']['wide']
+    assert get(key,a['head'])['state']['develop']['contrast']==d['state']['develop']['contrast']
+    agent=cmd(ready,background=True,patch={'develop':{'exposure':.55}})
+    assert not rt.pending(agent['state'])
+
+
+def test_rt_background_queue(d,monkeypatch):
+    import asyncio
+    from app import rt_jobs,state
+    a=cmd(d,actor='user',background=True,patch={'develop':{'exposure':.25}})
+    b=cmd(a,actor='user',background=True,patch={'develop':{'exposure':.75}})
+    queue=rt_jobs.DevelopQueue(delay=.01)
+    ran=[];events=[]
+    async def notify(message):events.append(message)
+    def fail(doc,stop):
+        ran.append(doc['head'])
+        raise ValueError('render failed')
+    async def check():
+        real=state.materialize
+        monkeypatch.setattr(state,'materialize',fail)
+        queue.track(a,notify);queue.track(b,notify)
+        await asyncio.gather(*queue.tasks)
+        assert ran==[b['head']] and events[-1]['error']=='render failed'
+        again=get(b['meta']['id'],resolve=False)
+        queue.track(again,notify)
+        assert again['rtError']=='render failed' and not queue.tasks
+        monkeypatch.setattr(state,'materialize',real)
+        queue.track(b,notify,retry=True)
+        await asyncio.gather(*queue.tasks)
+        assert not events[-1]['error'] and not queue.jobs
+        assert not get(b['meta']['id'],resolve=False)['state']['rt'].get('pending')
+        await queue.close()
+    asyncio.run(check())
+
+
+def test_rt_background_superseded_while_running(d,monkeypatch):
+    import asyncio,threading
+    from concurrent.futures import CancelledError
+    from app import rt_jobs,state
+    a=cmd(d,actor='user',background=True,patch={'develop':{'exposure':.25}})
+    started=threading.Event()
+    cancelled=[]
+    events=[]
+    real=state.materialize
+    def render(doc,stop):
+        if doc['head']==a['head']:
+            started.set()
+            assert stop.wait(5)
+            cancelled.append(doc['head'])
+            raise CancelledError()
+        real(doc,stop)
+    async def notify(message):events.append(message)
+    async def check():
+        queue=rt_jobs.DevelopQueue(delay=0)
+        queue.track(a,notify)
+        assert await asyncio.to_thread(started.wait,5)
+        b=cmd(a,actor='user',background=True,patch={'develop':{'exposure':.85}})
+        queue.track(b,notify)
+        await asyncio.gather(*queue.tasks)
+        assert cancelled==[a['head']]
+        assert [e['head'] for e in events]==[b['head']] and not events[0]['error']
+        latest=get(b['meta']['id'],resolve=False)
+        assert latest['state']['develop']['exposure']==.85 and latest['state']['rt']['wide']
+        await queue.close()
+    monkeypatch.setattr(state,'materialize',render)
+    asyncio.run(check())
+
+
+def test_fast_rt_never_falls_back_to_full_processing(d,monkeypatch):
+    import app.rawtherapee as rt
+    monkeypatch.setattr(rt.staged,'available',lambda:False)
+    with pytest.raises(ValueError,match='预览'):
+        clean_preview(d,{'develop':{'exposure':.25}},draft=576)
+    assert get(d['meta']['id'])['head']==d['head']
+
+
+def test_rt_single_master_restart_and_legacy_read(d,monkeypatch):
+    from app import media,icc,rawtherapee as rt
+    before=set(media.OBJECTS.glob('*.npy'))
+    d=cmd(d,patch={'develop':{'exposure':.613}})
+    obj=d['state']
+    wide=obj['rt']['wide']
+    assert obj['master']==media.display_key(wide)
+    assert set(media.OBJECTS.glob('*.npy'))-before=={media.blob(wide)}
+    assert not list(rt.quality.dir.rglob('*.tif'))
+    assert not list(rt.quality.dir.rglob('*.pp3'))
+    rt.quality.close()
+    d=get(d['meta']['id'])
+    expected=icc.convert(array(wide),'linear-rec2020','srgb')
+    assert np.array_equal(render(d,0,source='base'),expected)
+    assert np.array_equal(render(d,441),cv.resize(expected,media.size_fit(1025,641,441),interpolation=cv.INTER_AREA))
+    assert not list(media.CACHE.glob(obj['master']+'*'))
+    assert set(media.OBJECTS.glob('*.npy'))-before=={media.blob(wide)}
+    old=deepcopy(obj)
+    old['rt']['master']=old['master']=media.put(expected)
+    validate(old,d['meta'])
+    assert np.array_equal(render(dict(d,state=old),0),expected)
+    old['rt']['master']=old['master']=media.display_key(old['master'])
+    with pytest.raises(ValueError):validate(old,d['meta'])
+    def unexpected(*args,**kwargs):pytest.fail('Linear output must not load a display master')
+    monkeypatch.setattr(media,'_view',unexpected)
+    assert np.array_equal(render(d,0,linear=True),array(wide))
+
+
+def test_rt_native_cancel_discards_incomplete_frame(d,monkeypatch):
+    import threading
+    from concurrent.futures import CancelledError
+    from app import rawtherapee as rt,icc
+    stage=rt.quality
+    m,s=d['meta'],d['state']
+    pending=rt.defer(m,s,{'exposure':.371})
+    stop=threading.Event()
+    original=icc.convert
+    def interrupt(*args,**kwargs):
+        result=original(*args,**kwargs)
+        if kwargs.get('out') is not None:stop.set()
+        return result
+    with monkeypatch.context() as ctx:
+        ctx.setattr(icc,'convert',interrupt)
+        with pytest.raises(CancelledError):
+            rt.resolve(m,{**s,**pending},stop)
+    assert stage.proc is None and stage.shared is None
+    result=rt.resolve(m,{**s,**pending})
+    assert stage.last['cold'] and result['develop']['exposure']==.371
+    prior=stage.proc
+    other=rt.develop(m,s,{'exposure':.372})
+    assert other['master']!=result['master'] and stage.proc is prior and not stage.last['cold']
+    assert stage.last['loadMs']==0 and get(m['id'])['rev']==d['rev']
+
+
+def test_float_post_operation_gpu_reuses_capacity_only(monkeypatch):
+    from app import compute,pixels
+    rng=np.random.default_rng(752)
+    mask=rng.integers(0,65536,(321,401),dtype=np.uint16)
+    def adjust(src):
+        return pixels._local(None,src,(0,0,401,321),.3,-5,np.empty(0,np.float32),
+                             0,0,None,None,(0,0,0,0),mask)
+    for _ in range(2):
+        frame=rng.uniform(-.2,1.2,(321,401,3)).astype('float32')
+        monkeypatch.setenv('PHOTOCORE_DEVICE','cpu')
+        cpu=adjust(frame)
+        monkeypatch.setenv('PHOTOCORE_DEVICE','gpu')
+        n=compute.status()['frames']
+        gpu=adjust(frame)
+        if compute.status()['frames']==n:
+            assert os.getenv('PHOTOCORE_REQUIRE_GPU')!='1',compute.status()
+            pytest.skip('OpenCL unavailable')
+        assert np.array_equal(cpu,gpu)
+
+
 def test_rt_recipe_replay_and_validation(d,monkeypatch):
     import app.rawtherapee as rt
     opts={'exposure':.7,'contrast':5,'vibrance':12,'highlights':10,'sharpenAmount':80}
@@ -1451,8 +2025,8 @@ def test_rt_recipe_replay_and_validation(d,monkeypatch):
     assert trial['state']['rt']['icc']=='RTv4_Rec2020'
     assert np.array_equal(render(trial,0),array(trial['state']['master']))
     assert array(trial['state']['rt']['wide']).dtype==np.float32
-    def miss(*args):raise AssertionError('Unexpected CLI cache miss')
-    monkeypatch.setattr(rt,'run_cli',miss)
+    def miss(*args):raise AssertionError('Unexpected rtengine cache miss')
+    monkeypatch.setattr(rt.quality,'run',miss)
     first=cmd(d,'develop',settings=opts)
     assert first['state']==trial['state']
     recipe=rt.recipe(first['state']['rt']['recipe']).decode()
@@ -1470,7 +2044,7 @@ def test_rt_recipe_replay_and_validation(d,monkeypatch):
 
 def test_rt_failure_does_not_commit(d,monkeypatch,tmp_path):
     import app.rawtherapee as rt
-    monkeypatch.setattr(rt,'CLI',tmp_path/'missing.exe')
+    monkeypatch.setattr(rt,'WORKER',tmp_path/'missing.exe')
     with pytest.raises(ValueError,match='RawTherapee'):cmd(d,patch={'develop':{'exposure':.918}})
     original=Path(d['meta']['path'])
     changed=tmp_path/'changed.tif'

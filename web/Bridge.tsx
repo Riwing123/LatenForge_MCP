@@ -9,7 +9,7 @@ import {Scene} from './InteractiveCanvas'
 import tone from '../examples/panels/tone.json'
 import jaw from '../examples/panels/jaw.json'
 
-type EventRow={id:string,kind:'edit'|'panel',prompt:string,preset:string,portrait?:Choice[],receipt:string,status:string,rev:number,person:number,tool:Tool,point:number|null,region:number[]|null}
+type EventRow={id:string,kind:'edit'|'panel',prompt:string,preset:string,portrait?:Choice[],portraitModel?:'face'|'pose',receipt:string,status:string,rev:number,person:number,tool:Tool,point:number|null,region:number[]|null}
 const client=crypto.randomUUID()
 // Send the complete ID. Never resolve a truncated UUID against pending edits.
 function editId(){
@@ -27,7 +27,7 @@ function portraitMessage(bound:boolean|null){
  const zh=lang==='zh'
  if(bound===false&&panelKey)return zh?'对话已断开。请在 Codex 对话中重新打开面板，再发送选择。':'Reconnect by reopening this panel in Codex before sending.'
  if(bound===false)return zh?'当前未绑定对话，点击「发送」只会排队。请从 Codex 对话打开面板，让 Codex 定制处理方案。':'No chat is linked. Send only queues your request. Open this panel in a Codex chat for a tailored edit.'
- return zh?'点击「发送」后，Codex 会在对话中根据这张照片和你的选择定制处理方案。':'Click Send to share your choices in the Codex chat and get an edit tailored to this photo.'
+ return zh?'此处定位不足，发送后由 Codex 根据照片处理。':'This region needs review. Send to Codex for a tailored edit.'
 }
 function PortraitNotice({choices,bound}:{choices:Choice[],bound:boolean|null}){
  const previous=useRef(choices)
@@ -50,13 +50,13 @@ function PortraitNotice({choices,bound}:{choices:Choice[],bound:boolean|null}){
  if(!picked)return null
  const label=shortLabel(picked)
  return <div className="portraitNotice" role="status" aria-live="polite">
-   <Info/><div><strong>{lang==='zh'?'已选「'+label+'」 · 照片未改动':label+' selected · Photo unchanged'}</strong>{portraitMessage(bound)}</div>
+   <Info/><div><strong>{lang==='zh'?'「'+label+'」待发送':label+' · Pending'}</strong>{portraitMessage(bound)}</div>
    <button type="button" aria-label={tr('关闭提示')} onClick={()=>pick(undefined)}><X/></button>
  </div>
 }
 
-type Props={viewer:React.RefObject<HTMLElement|null>,follow:boolean,toggleFollow:()=>void,doc:Doc,tool:Tool,person:number,point:number,portrait:Choice[],clearPreset:(c?:Choice)=>void,region:Region|null,report:(s:string)=>void,show:()=>void}
-export function Bridge({viewer,follow,toggleFollow,doc,tool,person,point,portrait,clearPreset,region,report,show}:Props){
+type Props={viewer:React.RefObject<HTMLElement|null>,follow:boolean,toggleFollow:()=>void,doc:Doc,tool:Tool,person:number,point:number,portrait:Choice[],applied:Choice[],body:boolean,saving:boolean,clearPreset:(c?:Choice)=>void,region:Region|null,report:(s:string)=>void,show:()=>void}
+export function Bridge({viewer,follow,toggleFollow,doc,tool,person,point,portrait,applied,body,saving,clearPreset,region,report,show}:Props){
  const [text,write]=useState(''),[rows,load]=useState<EventRow[]>([]),[sending,send]=useState(false),[hidden,hide]=useState<string[]>([])
  const [bound,bind]=useState<boolean|null>(null)
  const [expanded,toggle]=useState(false)
@@ -91,14 +91,20 @@ export function Bridge({viewer,follow,toggleFollow,doc,tool,person,point,portrai
  },[id,doc.rev])
  const busy=rows.some(r=>r.kind==='edit'&&r.rev===doc.rev&&['queued','running'].includes(r.status))
  const disconnected=!!panelKey&&!bound
- const blocked=sending||doc.paused
+ const blocked=sending||doc.paused||saving
+ // Typed instructions alone stand on their own. The backend snapshots the
+ // actual current axes separately, even if none were selected for refinement.
+ const optimize=applied.length>0&&!text.trim()&&!portrait.length
  async function submit(kind:'edit'|'panel',retry?:EventRow){
     if(blocked||(kind==='edit'&&(busy||disconnected)))return
     const prompt=retry?retry.prompt:text.trim()
-    const selection=retry?{tool:retry.tool,preset:retry.preset,portrait:retry.portrait||[],person:retry.person,point:retry.point,region:retry.region}:{}
+    const selection=retry?{tool:retry.tool,preset:retry.preset,portrait:retry.portrait||[],person:retry.person,point:retry.point,region:retry.region}:
+       optimize?{preset:firstPreset(applied),portrait:applied}:{}
     send(true)
     try{
-       await api('bridge/submit',{...context,...selection,...(kind==='panel'?{portrait:[],preset:''}:{}),id:kind==='edit'?editId():crypto.randomUUID(),kind,prompt})
+       const portraitModel=retry?retry.portraitModel:
+         tool==='修形'&&kind==='edit'?(body?'pose':'face'):undefined
+       await api('bridge/submit',{...context,...selection,portraitModel,...(kind==='panel'?{portrait:[],preset:''}:{}),id:kind==='edit'?editId():crypto.randomUUID(),kind,prompt})
        if(!retry){
           write(old=>old.trim()===prompt?'':old)
           if(kind==='edit'&&preset)clearPreset()
@@ -121,11 +127,15 @@ export function Bridge({viewer,follow,toggleFollow,doc,tool,person,point,portrai
     {portrait.map(c=><button type="button" key={c.group+c.label+c.side} title={describe(c)} aria-label={tr('取消选择')+' '+describe(c)}
       onClick={()=>clearPreset(c)}>{shortLabel(c)} {c.value}<X/></button>)}
    </div>}
+   {tool==='修形'&&<div className="portraitSendHint">
+    {lang==='zh'?(saving?'正在保存调整…':portrait.length?'发送后处理待选项目，保留已调效果':optimize?'已调 '+applied.length+' 项 · 发送给 Codex 进一步优化':'直接输入想法，由 Codex 按图设计'):
+     (saving?'Saving…':portrait.length?'Send pending items to Codex':optimize?'Send to refine '+applied.length+' edits':'Describe an edit for Codex')}
+   </div>}
    <form onSubmit={e=>{e.preventDefault();submit('edit')}}>
      <input maxLength={1200} aria-label={tr('发给 Codex')} placeholder={doc.paused?tr('已接管'):preset?tr('补充要求（可选）'):tr('发给 Codex')} value={text} onChange={e=>write(e.target.value)}/>
      <button type="button" className="follow" title={tr(follow?'停止跟随 Codex':'跟随 Codex')} aria-label={tr('跟随 Codex')} aria-pressed={follow} onClick={toggleFollow}><Radio/></button>
      <button type="button" title={tr('生成智能面板')+' · '+tr('用 + 组合双轴，逗号分隔控件')} aria-label={tr('生成智能面板')} onClick={()=>submit('panel')} disabled={sending||doc.paused}><PanelTop/></button>
-     <button className="send" title={tr('发送')} aria-label={tr('发送')} disabled={blocked||busy||disconnected||(!text.trim()&&!preset)}><ArrowUp/></button>
+     <button className="send" title={tr('发送')} aria-label={tr('发送')} disabled={blocked||busy||disconnected||(!text.trim()&&!preset&&!optimize)}><ArrowUp/></button>
    </form>
    {!!items.length&&<div className="receipts" aria-live="polite">
     {items.slice(0,expanded?24:1).map((row,i)=>{

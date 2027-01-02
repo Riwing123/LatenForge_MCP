@@ -8,6 +8,8 @@ export function setLanguage(next:Language){
 }
 document.documentElement.lang=lang==='zh'?'zh-CN':'en'
 const en:Record<string,string>={
+'预览色彩转换':'Preview conversion','预览使用 CPU':'Preview running on CPU',
+'预览图层合成':'Preview layer blending',
 '系统提示词':'System prompts','提示词':'Prompts',
 '请先建立选区':'Make a selection first.','请检查导出参数':'Check your export options.','请输入有效的文件名，不含路径或结尾空格':'Enter a filename without paths or trailing spaces.',
 '超出 PSD 尺寸或图层限制':'PSD size or layer limit exceeded.','PSD 超过 2 GB，请缩小尺寸、改用 8 位或合并图层':'PSD exceeds 2 GB. Reduce size, use 8-bit or flatten layers.',

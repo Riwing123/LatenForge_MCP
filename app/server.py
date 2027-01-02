@@ -14,6 +14,7 @@ from .media import ROOT,PROJECT,OBJECTS,CACHE,EXPORT,RAW,TYPES,Path,cv,np,encode
 from .state import get,catalog,add,history,filmstrip,Conflict
 from .pixels import render,big_lock,export
 from .actions import apply,clean_preview
+from .rt_jobs import DevelopQueue
 from . import color,diagnostics,icc,quantize,vision,rawtherapee,rt_profile,library,compute,inference,warp,storage,custom,looks,panel_review,prompts,aesthetics
 
 PORT=int(os.getenv('PHOTOCORE_PORT','7926'))
@@ -23,6 +24,7 @@ KEYDIR.mkdir(exist_ok=True)
 COOKIE=secrets.token_urlsafe(32)
 APIKEY=secrets.token_urlsafe(36)
 keyfile=KEYDIR/f'agent-{PORT}.key'
+develop_queue=DevelopQueue()
 
 
 @asynccontextmanager
@@ -30,8 +32,10 @@ async def lifespan(app):
     try:
         yield
     finally:
+        await develop_queue.close()
         custom.pool.close()
         rawtherapee.staged.close()
+        rawtherapee.quality.close()
 
 
 app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None,lifespan=lifespan)
@@ -199,8 +203,10 @@ def diag():
     return dict(project=str(PROJECT),color=cms,compute=compute.status(),custom=custom.pool.status(),inference=inference.status(),develop=rawtherapee.status(),pid=os.getpid(),libraw=rawpy.libraw_version,
         models={p.name:p.stat().st_size for p in vision.MODELS.iterdir() if p.suffix in ['.task','.tflite','.onnx']})
 @app.get('/api/doc/{doc}')
-def read(doc:str,request:Request,compact:bool=False):
-    d=get(doc)
+async def read(doc:str,request:Request,compact:bool=False):
+    interactive=request.state.actor=='user' and not compact
+    d=await run_in_threadpool(get,doc,resolve=not interactive)
+    if interactive:develop_queue.track(d,push)
     if not compact:return opened(request,d)
     def summary(mask):
         return dict(label=mask['label'],asset=mask['asset'],invert=mask['invert'],
@@ -222,7 +228,25 @@ def review_panel(doc:str,body:dict):
 def hist(doc:str):return history(doc)
 @app.get('/api/thumb/{doc}')
 def thumbnail(doc:str):
-    return Response(encode(proxy(get(doc)['meta']['master'],200)),media_type='image/jpeg')
+    return Response(encode(proxy(get(doc,resolve=False)['meta']['master'],200)),media_type='image/jpeg')
+
+@app.post('/api/develop/{doc}/retry')
+async def retry_develop(doc:str,body:dict,request:Request):
+    if request.state.actor!='user':raise HTTPException(403)
+    d=await run_in_threadpool(get,doc,resolve=False)
+    if d['head']!=body.get('head'):raise Conflict('版本已更新')
+    develop_queue.track(d,push,retry=True)
+    return d
+
+@app.post('/api/develop/{doc}/warm')
+def warm_develop(doc:str,body:dict,request:Request):
+    if request.state.actor!='user':raise HTTPException(403)
+    d=get(doc,resolve=False)
+    if d['head']==body.get('head') and rawtherapee.staged.available():
+        edge=max(320,min(1280,int(body.get('edge',rawtherapee.DRAFT_EDGE))))
+        rawtherapee.develop(d['meta'],d['state'],{},draft=edge)
+        compute.try_preview()
+    return rawtherapee.staged.status()
 @app.get('/api/raw/{doc}',dependencies=[Depends(follow)])
 def raw(doc:str,mode:str='inspect',x:int=0,y:int=0,w:int=1,h:int=1,query:str='',profile:str=''):
     meta=get(doc)['meta']
@@ -255,6 +279,12 @@ def develop_info(doc:str,full:bool=False):
 def points(doc:str,kind:str='face'):
     if kind not in ['face','pose']:raise ValueError('需为 face 或 pose')
     return vision.landmarks(get(doc)['state']['master'],kind)
+
+@app.get('/api/portrait-axes/{doc}')
+def portrait_axes(doc:str,kind:Literal['face','pose']='face'):
+    from .portrait_axes import available
+    return available(get(doc),kind)
+
 @app.get('/api/icc')
 def profiles():
     return icc.catalog()
@@ -311,7 +341,6 @@ def color_report(doc:str,body:ColorRequest):
 
 @app.post('/api/view/{doc}',dependencies=[Depends(follow)])
 def view(doc:str,body:dict,request:Request):
-    d=get(doc,body.get('head'))
     patch=body.get('patch')
     source=body.get('source','current')
     if source not in ('standard','neutral','unclipped','original','base','current','mask','diff','overlay','warp_diff','gamut','clipping','clipping8','proof'):raise ValueError('未知图像源')
@@ -325,6 +354,14 @@ def view(doc:str,body:dict,request:Request):
     canvas=body.get('canvas','srgb')
     if canvas not in ('srgb','display-p3'):
         raise ValueError('画布支持 sRGB 或 Display P3')
+    interactive=fmt=='rgba'
+    fast=(request.state.actor=='user' and not rect and canvas=='srgb' and body.get('draft') is True
+          and (source=='current' and fmt in ('jpg','rgba') or source=='overlay' and interactive))
+    if interactive and (not fast or edge>1280):
+        raise ValueError('RGBA 仅供工作台当前画面的交互预览')
+    d=get(doc,body.get('head'),resolve=not fast)
+    if fast and rawtherapee.pending(d['state']):
+        patch={'develop':{},**(patch or {})}
     if source not in ('proof','current','original','standard','neutral','unclipped'):
         canvas='srgb'
     if source in ('standard','neutral','unclipped'):
@@ -333,8 +370,8 @@ def view(doc:str,body:dict,request:Request):
         d={**d,'state':State(**rawtherapee.reference_state(d,source)).model_dump()}
         source='current'
     if patch:
-        fast=request.state.actor=='user' and not rect and source=='current' and canvas=='srgb' and body.get('draft') is True
-        d=clean_preview(d,patch,draft=edge if fast else 0)
+        d=clean_preview(d,patch,draft=edge if fast else 0,moving=interactive and body.get('moving') is True)
+    if interactive:d['_interactive']=True
     preview_edge=body.get('preview_edge')
     if preview_edge is not None and (not rect or type(preview_edge)!=int or not 64<=preview_edge<=3200 or fmt=='stats'):
         raise ValueError('局部预览需要 rect，最长边为 64 至 3200 像素')
@@ -364,6 +401,12 @@ def view(doc:str,body:dict,request:Request):
                 fmt='png'
         if fmt=='stats':
             return diagnostics.preview(img)
+        if interactive:
+            # Local transport only. ImageData expects straight RGBA8 in sRGB.
+            rgba=cv.cvtColor(cv.convertScaleAbs(img,alpha=1/257.),cv.COLOR_RGB2RGBA)
+            return Response(memoryview(rgba).cast('B'),media_type='application/octet-stream',
+                headers={'X-Render-Quality':'draft','X-Head':str(d['head']),
+                         'X-Size':f'{img.shape[1]}x{img.shape[0]}'})
         data=encode(img,fmt,space=canvas,quantization=quantize.mode(d))
         media='image/png' if fmt=='png' else 'image/jpeg'
         if request.state.live and not d['paused'] and patch and source=='current':
@@ -381,6 +424,7 @@ async def change(doc:str,body:dict,request:Request):
     # working on another photo. Refresh the result without taking their focus.
     with live.track(request,doc,body.get('op','edit'),body.get('title'),focus='event' not in body):
         d=await run_in_threadpool(apply,doc,body,actor)
+        develop_queue.track(d,push)
         if body.get('op')=='custom' and (d['state'].get('custom') or {}).get('panelHints'):
             panel_review.start(d,push)
         if body.get('op')=='ui':

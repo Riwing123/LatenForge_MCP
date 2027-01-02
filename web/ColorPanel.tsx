@@ -157,7 +157,7 @@ export function ColorPanel({doc,act,proof,setProof,canvas,setCanvas,save,draftin
         {info?.assigned?t('（已指定）',' (assigned)'):!doc.meta.raw&&info?.tagged===false&&t('（未标记）',' (untagged)')}</dd>
       <dt>{t('工作空间','Working')}</dt><dd>Linear Rec.2020</dd>
      </dl>
-     {!doc.meta.raw&&(!info?.inputModel||info.inputModel==='RGB')&&!s.rt.wide&&<InputProfile key={info?.assigned||'original'} doc={doc} act={act}/>}
+     {!doc.meta.raw&&(!info?.inputModel||info.inputModel==='RGB')&&!s.rt.wide&&!s.rt.pending&&<InputProfile key={info?.assigned||'original'} doc={doc} act={act}/>}
      <label className="cmDisplay"><span>{t('画布显示','Canvas')}</span>
        <select aria-label={t('画布显示','Canvas space')} value={canvas} onChange={e=>setCanvas(e.target.value as CanvasSpace)}>
          <option value="srgb">sRGB</option><option value="display-p3">Display P3</option>

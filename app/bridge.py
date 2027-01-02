@@ -3,7 +3,7 @@ import hashlib,json,secrets,time,uuid
 from typing import Literal
 from pydantic import ConfigDict,Field
 from .state import Base,Conflict,db,dump,get,parse_panel,slider_axes
-from . import prompts
+from . import portrait, prompts
 
 class Label(Base):
     zh:str=Field(min_length=1,max_length=48)
@@ -126,7 +126,7 @@ def save(c,d,text,scenes,seq,suggest_after=False):
 def publish_text(d,body,fingerprint):
     doc=d['meta']['id']
     with db(True) as c:
-        current=get(doc)
+        current=get(doc,resolve=False)
         if current['rev']!=d['rev']:raise Conflict('版本已更新，请重新观察')
         mode=body.get('mode','replace')
         text=body.get('text','')
@@ -162,6 +162,7 @@ class Intent(Context):
     id:str=Field(pattern='^[a-zA-Z0-9-]{8,64}$')
     kind:Literal['edit','panel']
     prompt:str=Field('',max_length=1200)
+    portraitModel:Literal['face','pose']|None=None
 
 def context(data,thread=''):
     ctx=Context.model_validate(data)
@@ -250,6 +251,7 @@ def enqueue(data,thread=''):
         event.preset=''
         event.portrait=[]
     payload=event.model_dump(mode='json')
+    if event.portraitModel is None or event.kind=='panel':payload.pop('portraitModel',None)
     now=time.time()
     with db(True) as c:
         old=c.execute('SELECT * FROM inbox WHERE id=?',(event.id,)).fetchone()
@@ -257,7 +259,7 @@ def enqueue(data,thread=''):
             previous=public(old)
             if json.loads(old['data']).get('_channel','')!=channel(thread) or any(previous.get(k)!=v for k,v in payload.items()):raise Conflict('Duplicate request ID')
             return previous,False
-        d=get(event.doc)
+        d=get(event.doc,resolve=False)
         if event.rev!=d['rev'] or d['paused']:raise Conflict('版本已更新或已接管')
         if event.kind=='panel':
             c.execute("UPDATE inbox SET status='superseded',updated=? WHERE doc=? AND kind='panel' AND status IN ('queued','running')",(now,event.doc))
@@ -277,6 +279,16 @@ def enqueue(data,thread=''):
         stored=dict(item,_channel=channel(thread)) if thread else dict(item)
         if event.kind=='edit':
             stored['_photoGuidance']=prompts.snapshot(c)
+            guide=portrait.guidance(payload['portrait'],event.preset)
+            if guide:
+                stored['_photoGuidance']['portraitGuide']=guide
+            context=portrait.request_context(d['state'].get('axes',[]),payload['portrait'],guide,
+                                             event.person,event.prompt,event.tool,event.portraitModel)
+            if context:
+                from .portrait_preferences import guide as taste_guide
+                preference=taste_guide(c)
+                if preference:context['taste']=preference
+                stored['_photoGuidance']['portraitContext']=context
         elif not event.prompt.strip():
             from .designer import layout_preferences
             layout=layout_preferences(d,event.tool,prompts.load(c).instructions)
@@ -343,7 +355,7 @@ def finish(key,token='',status='done',receipt='',panel=None,*,cancel_thread=None
             return public(r)
         if r['kind']=='panel' and status=='done':
             data=public(r)
-            d=get(r['doc'])
+            d=get(r['doc'],resolve=False)
             stage=(d['state'].get('custom') or {}).get('toneStage','before')
             if d['paused'] or d['schema']!=data['schema'] or d['panelRev']!=data['panelRev'] or stage!=data.get('toneStage','before'):
                 status='superseded'

@@ -1,6 +1,7 @@
 # Windows x64. Creates local runtime only. Rebuild with PhotoCore closed.
 param([switch]$Cuda,[switch]$CliOnly)
 $ErrorActionPreference='Stop'
+if ($CliOnly) {Write-Warning 'The CLI-only setting is obsolete. Building the required native RT engine.'}
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 New-Item -ItemType Directory -Path .runtime -Force | Out-Null
 $env:TEMP=(Get-Item .runtime).FullName
@@ -38,15 +39,11 @@ if ($Cuda -and !(Test-Path .runtime\cuda\onnxruntime\__init__.py)) {
 }
 npm.cmd --prefix web ci
 if ($LASTEXITCODE) {throw 'npm ci failed'}
-if (!(Test-Path .runtime/rawtherapee/app/rawtherapee-cli.exe)) {
+if (!(Test-Path .runtime/rawtherapee/app/liblcms2-2.dll) -or !(Test-Path .runtime/rawtherapee/app/profiles)) {
     & "$PSScriptRoot/rt.ps1"
 }
-if (!$CliOnly -and !(Test-Path .runtime/rt-build/lf-rt-worker.exe)) {
-    try {
-        & "$PSScriptRoot/build_rt_worker.ps1" -LocalPackages
-    } catch {
-        Write-Warning "Interactive worker unavailable. Full-quality RT CLI remains active. $_"
-    }
+if (!(Test-Path .runtime/rt-build/lf-rt-engine.exe)) {
+    & "$PSScriptRoot/build_rt_worker.ps1" -LocalPackages
 }
 & $py -m scripts.models
 if ($LASTEXITCODE) {throw 'Model download or verification failed'}

@@ -1,65 +1,42 @@
 import {lang,tr} from './i18n'
+import catalog from '../app/portrait_controls.json'
 
-export const categories={face:'修脸',mouth:'嘴型',skin:'美肤',body:'美体'}
+export const categories=catalog.categories
 export type Category=keyof typeof categories
 export type Side='both'|'left'|'right'
 export type Choice={group:string,label:string,value:number,side:Side,direction:string}
-export const legacy:Record<string,string>={jaw:'收拢下颌',chin:'调整下巴',cheeks:'收窄面颊',soft:'柔和轮廓',lips:'饱满唇形',smile:'上扬嘴角',mouth:'收窄唇宽',waist:'收拢腰线',shoulders:'舒展肩线'}
+export type Feature={id:string,label:string,ends?:string[],paired?:boolean,legacy?:string}
+export const fields:Record<string,Feature&{group:string,body:boolean,single:boolean}>={}
+type Row={name:string,items:Feature[],multi:boolean}
+type Section={rows?:Row[],details?:Feature[],detailGroup?:string}
+export const sections:Record<Category,Record<string,Section>>={face:{},mouth:{},skin:{},body:{}}
+export const legacy:Record<string,string>={}
+
+// Only presentation metadata is shared. The agent's guide stays on the server.
+for(const group of catalog.groups){
+ const pages=sections[group.category as Category]
+ const section:Section=pages[group.page]??={}
+ const items:Feature[]=group.items
+ if(group.mode==='detail'){
+   section.details=items
+   section.detailGroup=group.name
+ }else{
+   const rows=section.rows??=[]
+   rows.push({name:group.name,items,multi:group.mode==='multi'})
+ }
+ for(const item of items){
+   fields[item.id]={...item,body:group.category==='body',single:group.mode==='single',
+     group:categories[group.category as Category]+' · '+group.name}
+   if(item.legacy)legacy[item.legacy]=item.label
+ }
+}
+export function axisChoice({id,value,side}:{id:string,value:number,side:Side}):Choice{
+ const {group,label,ends}=fields[id]
+ return {group,label,side,value,direction:ends?.[value<0?0:1]??'增强'}
+}
 export function firstPreset([c]:Choice[]){
  if(!c)return ''
  return Object.keys(legacy).find(k=>legacy[k]===c.label) || c.group+' · '+c.label
-}
-
-// A direction pair defines the negative and positive ends of a signed slider.
-export type Directions=[string,string]
-type Detail={label:string,ends?:Directions,paired?:boolean}
-type Row={name:string,items:string[],multi?:boolean}
-type Section={rows?:Row[],details?:Detail[]}
-const row=(name:string,items:string,multi=false):Row=>({name,items:items.split(' '),multi})
-const detail=(label:string,ends?:Directions,paired=false):Detail=>({label,ends,paired})
-const skin=(items:string):Section=>({details:items.split(' ').map(label=>detail(label))})
-const size:Directions=['缩小','放大'],width:Directions=['收窄','加宽'],height:Directions=['缩短','拉长']
-const lift:Directions=['下移','上移'],angle:Directions=['逆时针','顺时针'],distance:Directions=['靠近','分开']
-export const sections:Record<Category,Record<string,Section>>={
- face:{
-  脸型:{rows:[row('脸型','经典 幼态 少年感 淡颜 英气'),row('轮廓微调','收拢下颌 调整下巴 收窄面颊 柔和轮廓',true)]},
-  比例:{details:[detail('上庭',height),detail('颅顶',['降低','抬高']),detail('中庭',height),detail('下庭',height),detail('眼间距',distance)]},
-  面部:{details:[
-   detail('小头'),detail('瘦脸',['外扩','内收'],true),detail('头包脸'),detail('小脸'),detail('窄脸',['加宽','收窄'],true),
-   detail('流畅脸'),detail('黄金侧颜'),detail('太阳穴',['向内','向外'],true),detail('面部对称'),detail('颧骨',width,true),
-   detail('下颌线'),detail('祛双下巴'),detail('下颌',width,true),detail('V脸',undefined,true),detail('下巴长短',height),
-   detail('尖下巴',['圆润','变尖'],true),detail('发际线',lift),detail('上下',lift),detail('左右',['左移','右移']),detail('旋转',angle)
-  ]},
-  眼睛:{details:[
-   detail('大小',size,true),detail('眼高',height,true),detail('眼宽',width,true),detail('位置',lift,true),detail('眼距',distance,true),
-   detail('倾斜',['眼尾下垂','眼尾上扬'],true),detail('眼睑下至',['上提','下移'],true),detail('瞳孔大小',size,true),
-   detail('内眼角',['收拢','打开'],true),detail('外眼角',['收拢','打开'],true)
-  ]},
-  鼻子:{rows:[row('3D隆鼻','仿生鼻 小翘鼻 驼峰鼻')],details:[
-   detail('大小',size),detail('鼻翼',width,true),detail('鼻梁',width),detail('提升',lift),detail('鼻尖',size),detail('山根',['降低','抬高'])
-  ]},
-  眉毛:{rows:[row('立体眉型','欧式眉 柳叶眉 标准眉 剑眉')],details:[
-   detail('粗细',['变细','加粗'],true),detail('位置',lift,true),detail('倾斜',['眉尾下垂','眉尾上扬'],true),
-   detail('眉峰',['降低','抬高'],true),detail('间距',distance,true),detail('长短',height,true)
-  ]}
- },
- mouth:{嘴型:{rows:[row('3D丰唇','花瓣唇 嘟嘟唇 欧美唇'),row('唇形微调','上扬嘴角 饱满唇形 收窄唇宽',true)],details:[
-   detail('立体唇'),detail('大小',size),detail('宽度',width),detail('位置',lift),detail('笑容管理',['减弱笑意','增加笑意']),
-   detail('倾斜',angle),detail('微笑'),detail('M唇',['柔化唇峰','突出唇峰']),detail('丰上唇',['变薄','增厚']),detail('丰下唇',['变薄','增厚'])
- ]}},
- skin:{
-  肤质:{rows:[row('质感','原生感 少女肌 奶油肌 婴儿肌 磨砂皮'),row('AI肤质','素颜肌 身体嫩肤 水光肌 哑光肌 腮红肌 美黑肌')],...skin('磨皮 皮肤纹理 祛油光')},
-  肤色:{rows:[row('肤色','粉白 冷白 暖白 小麦色 美黑')],...skin('肤色统一')},
-  祛瑕:skin('祛法令纹 祛斑祛痘 美白 祛黑眼圈 亮眼 白牙'),
-  祛纹:skin('一键祛纹 法令纹 颈纹 眼纹 唇纹 抬头纹'),
-  面部丰盈:skin('一键丰盈 面中 眼周 法令纹 额头 嘴角 下巴 鼻侧'),
-  面部提拉:skin('一键提拉 眼周 面中 额头 轮廓 口周')
- },
- body:{
-  一键身材:{rows:[row('一键身材','经典 自然 纤细 沙漏 体态管理 增肌塑形 减脂瘦身')]},
-  比例:{rows:[row('比例','黄金比例 头肩比 身腿比 腰臀比',true)]},
-  局部:{rows:[row('局部','瘦身 瘦腿 长腿 丰胸 天鹅颈 瘦腰 瘦手臂 美胯 宽肩 直角肩 收拢腰线 舒展肩线',true)]}
- }
 }
 export const skinTile:Record<string,number>={原生感:12,少女肌:13,奶油肌:14,婴儿肌:15,磨砂皮:12,素颜肌:0,身体嫩肤:1,水光肌:2,哑光肌:3,腮红肌:4,美黑肌:9,粉白:5,冷白:6,暖白:7,小麦色:8,美黑:9}
 

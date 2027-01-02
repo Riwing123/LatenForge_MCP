@@ -62,11 +62,14 @@ nav button:not(:disabled):hover{background:#131313}
 @media(prefers-reduced-motion:no-preference){.liveStatus[data-status=running] svg{animation:liveSpin 1.5s linear infinite}}
 .stage{position:relative;overflow:hidden;touch-action:none;display:grid;place-items:center;user-select:none;isolation:isolate}
 .frame{position:absolute;pointer-events:none}
+.frame .rtRaster{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .frame img,.frame svg{display:block;user-select:none;position:absolute;inset:0;width:100%;height:100%}
 .split{position:absolute;top:0;height:100%;width:2px;background:white}
 .split svg{top:50%;left:-15px;width:32px;height:32px;border-radius:50%;padding:7px;background:white;color:black}
 .beforeTag,.frameStatus{position:absolute;top:14px;left:14px;background:#000b;padding:6px 10px;color:white;border-radius:6px;font-size:12px}
 .frameStatus{left:auto;right:14px}
+.rtFailure{position:absolute;z-index:6;left:12px;right:12px;bottom:55px;display:flex;align-items:center;gap:8px;padding:10px 14px;background:var(--panel);border:1px solid #c37851;border-radius:8px;overflow-wrap:anywhere}
+.rtFailure button{flex:none}
 .zoomrow{position:relative;padding:0 14px;justify-content:space-between;color:var(--muted);font-size:12px}
 .zoomControls{position:absolute;left:50%;transform:translateX(-50%);gap:4px}
 .zoomControls button{padding:0 8px}

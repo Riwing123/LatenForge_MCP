@@ -1,15 +1,23 @@
-"""Exercise portrait drafts, delivery and live tuning on the isolated QA studio."""
-from pathlib import Path
+"""Exercise portrait drafts, delivery and live tuning on a synthetic chart."""
+from PIL import Image
 from playwright.sync_api import expect, sync_playwright
-from photocore import ROOT, Studio
+from app.portrait import FEATURES, guidance
+from photocore import ROOT
+from scripts.qa_studio import temporary_studio
 
-s = Studio(7927, thread='')
-if Path(s.request('doctor')['project']).resolve() != ROOT / '.runtime/Qa-RT.pcore':
-    raise RuntimeError('Portrait QA requires the isolated test studio')
-doc = s.docs()[0]['id']
-before = s.get(doc)
+assets = ''.join(p.read_text(encoding='utf-8') for p in (ROOT / 'web/dist-rt/assets').glob('*.js'))
+assert assets and 'portraitGuide' not in assets
+assert not any(f[k] in assets for f in FEATURES.values() for k in ('goal','measure','strategy','protect','when'))
+assert not any(f['technical'][k] in assets for f in FEATURES.values()
+               for k in ('locate', 'scope', 'direction', 'strength', 'lock', 'check'))
+assert not any(f['calibration']['measure'] in assets for f in FEATURES.values())
 
-with sync_playwright() as pw:
+with temporary_studio() as (root,s), sync_playwright() as pw:
+    source = root / 'gradient.png'
+    # Keep the fitted chart below the native-resolution tile threshold.
+    Image.linear_gradient('L').convert('RGB').resize((2400,1600)).save(source)
+    doc = s.link(source)['meta']['id']
+    before = s.get(doc)
     browser = pw.chromium.launch(channel='chrome', headless=True)
     page = browser.new_page(locale='zh-CN', viewport={'width': 1440, 'height': 980})
     page.set_default_timeout(12000)
@@ -47,6 +55,7 @@ with sync_playwright() as pw:
     def check_art():
         # Visit every subpage. A missing drawing or a clipped path is easy to
         # miss when checking just the initial row of each category.
+        visited = []
         for tab in picker.locator('.portraitTabs button').all():
             tab.click()
             pages = picker.locator('.portraitPages button').all()
@@ -54,6 +63,11 @@ with sync_playwright() as pw:
                 if section:
                     section.click()
                 fits()
+                ids = picker.locator('[data-feature]').evaluate_all('els => els.map(e=>e.dataset.feature)')
+                labels = picker.locator('[data-feature]').evaluate_all("""els => els.map(e =>
+                    (e.matches('button') ? e : e.querySelector('input')).getAttribute('aria-label'))""")
+                assert [FEATURES[i]['label'] for i in ids] == labels
+                visited.extend(ids)
                 icons = picker.locator('.portraitGlyph')
                 if tab.inner_text() != '美肤':
                     expect(picker.locator('.portraitCard:not([aria-label="原图"]) .portraitGlyph')).to_have_count(
@@ -71,6 +85,7 @@ with sync_playwright() as pw:
             if pages:
                 pages[0].click()
         choose('修脸')
+        assert len(visited) == len(set(visited)) == 148 and set(visited) == set(FEATURES)
 
     def deliver(labels, receipt, operation=None):
         count = len(submissions)
@@ -83,6 +98,14 @@ with sync_playwright() as pw:
         assert sorted(i['label'] for i in event['portrait']) == sorted(labels)
         claimed = s.next_event(key=event['id'])
         assert claimed['doc'] == doc and claimed['portrait'] == event['portrait']
+        assert 'photoGuidance' not in event
+        guide = claimed['photoGuidance']['portraitGuide']
+        assert guide['source'] == 'enqueue' and guide == guidance(event['portrait']) and not guide['unmatched']
+        assert guide['version'] == 4 and guide['geometry']['calibration']
+        assert all(f['at100'] == f['calibration']['at100'] for f in guide['features'].values())
+        assert all(f['technical']['mediapipe'] for f in guide['features'].values())
+        assert all(s['q'] is not None for s in guide['selections'])
+        assert len(guide['selections']) == len(labels)
         if operation:
             s.apply_event(claimed, operation, receipt)
         else:
@@ -106,6 +129,20 @@ with sync_playwright() as pw:
         shot('face')
         check_art()
         expect(notice).to_be_hidden()
+        expect(picker.get_by_text('特征说明')).to_have_count(0)
+        expect(send).to_be_disabled()
+        choose('美肤')
+        choose('肤色')
+        even = picker.get_by_role('slider', name='肤色统一', exact=True)
+        even.fill('45')
+        choose('暖白')
+        expect(even).to_have_value('45')
+        expect(picker.get_by_role('slider', name='肤色统一 · 强度', exact=True)).to_have_count(0)
+        choose('原图')
+        expect(even).to_have_value('45')
+        even.fill('0')
+        expect(send).to_be_disabled()
+        choose('修脸')
         choose('经典')
         check_notice('经典')
         notice.get_by_role('button').click()
@@ -151,6 +188,7 @@ with sync_playwright() as pw:
         expect(send).to_be_disabled()
         choose('花瓣唇')
         choose('美肤')
+        choose('肤质')
         photo = option('水光肌').locator('.skinPhoto')
         expect(photo).to_be_visible()
         # Loading the sprite explicitly also catches broken production asset URLs.
@@ -257,6 +295,7 @@ with sync_playwright() as pw:
         # Compare pixels from two draft frames of equal size. Comparing a
         # draft to a saved frame would also detect a change in resolution.
         image = page.locator('.frame img').first
+        raster = page.locator('.frame .rtRaster')
         expect(image).to_be_visible()
         expect(page.locator('.frameStatus')).to_be_hidden()
         bar.scroll_into_view_if_needed()
@@ -264,20 +303,24 @@ with sync_playwright() as pw:
         x, y = box['x'], box['y'] + box['height']/2
 
         def preview(action):
-            src = image.get_attribute('src')
+            # While dragging, the current renderer paints RGBA frames on the
+            # canvas. Wait for the larger, settled frame before sampling it.
             with page.expect_response(lambda r: r.url.endswith('/view/'+doc) and
+                                      r.request.post_data_json.get('draft') and r.request.post_data_json['edge'] >= 640 and
                                       'warp' in r.request.post_data_json.get('patch', {})) as response:
                 action()
-            assert response.value.ok
-            expect(image).not_to_have_attribute('src', src)
+            assert response.value.ok and response.value.headers['x-render-quality'] == 'draft'
+            w,h = response.value.headers['x-size'].split('x')
+            expect(raster).to_be_visible()
+            expect(raster).to_have_attribute('width', w)
+            expect(raster).to_have_attribute('height', h)
             expect(page.locator('.frameStatus')).to_be_hidden()
             check_tuning()
-            return image.evaluate("""async img => {
-                await img.decode()
+            return raster.evaluate("""img => {
                 const c = document.createElement('canvas')
                 c.width = c.height = 96
-                c.getContext('2d').drawImage(img, img.naturalWidth/2-48, img.naturalHeight/2-48, 96, 96, 0, 0, 96, 96)
-                return [img.naturalWidth, img.naturalHeight, c.toDataURL()]
+                c.getContext('2d').drawImage(img, img.width/2-48, img.height/2-48, 96, 96, 0, 0, 96, 96)
+                return [img.width, img.height, c.toDataURL()]
             }""")
 
         page.mouse.move(x + box['width']*.1, y)
