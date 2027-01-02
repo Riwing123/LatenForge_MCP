@@ -177,11 +177,45 @@ class Studio:
     def panel_review(self,doc,base):
         """Inspect a few small trial renders locally without creating an edit."""
         return self.request('panel-review/'+doc,dict(base=base))
-    def install(self,doc,base,script,params,panel,*,tone_stage='before',panel_hints=None,color_space='srgb'):
+    def accelerate(self,operation_hash,script,*,halo=0,thumbnail=None):
+        """Trust a reviewed local preview companion for one immutable operation.
+
+        This is executable code with local user privileges. No HTTP upload,
+        history mutation, or change to export. Pass None to detach it.
+        """
+        if len(operation_hash)!=64 or any(c not in '0123456789abcdef' for c in operation_hash):
+            raise ValueError('Invalid operation hash')
+        trust=ROOT/'.runtime'/'trusted'
+        store=trust/'native'
+        config=store/(operation_hash+'.json')
+        if script is None:
+            config.unlink(missing_ok=True)
+            return
+        base=Path(self.request('doctor')['project'])/'operations'/(operation_hash+'.py')
+        if not (trust/operation_hash).is_file() or hashlib.sha256(base.read_bytes()).hexdigest()!=operation_hash:
+            raise ValueError('Base operation is missing or not trusted')
+        if type(halo)!=int or not 0<=halo<=128 or (thumbnail is not None and
+            (not isinstance(thumbnail,list) or len(thumbnail)!=2 or
+             not all(type(v)==int and 1<=v<=1024 for v in thumbnail))):
+            raise ValueError('Invalid native preview dimensions')
+        data=Path(script).read_bytes()
+        digest=hashlib.sha256(data).hexdigest()
+        store.mkdir(exist_ok=True)
+        def publish(dst,data):
+            tmp=store/(uuid.uuid4().hex+'.tmp')
+            tmp.write_bytes(data)
+            os.replace(tmp,dst)
+        publish(store/(digest+'.py'),data)
+        publish(config,json.dumps(dict(digest=digest,halo=halo,thumbnail=thumbnail)).encode())
+        return digest
+
+    def install(self,doc,base,script,params,panel,*,tone_stage='before',panel_hints=None,color_space='srgb',native_preview=None):
         """Install locally reviewed Python only. The worker has ordinary user rights.
 
         RT develops first. srgb supplies uint16, linear-rec2020 supplies float32.
         tone_stage selects masked adjustments before or after the algorithm.
+        Optional native_preview declares the halo and global thumbnail used
+        by the script's reviewed C++/OpenCL native_effect. See docs/native-effects.md.
         """
         if color_space not in ('srgb','linear-rec2020'):
             raise ValueError('Unsupported custom color space')
@@ -196,6 +230,7 @@ class Studio:
         operation=dict(hash=digest,params=params,toneStage=tone_stage)
         if color_space!='srgb':operation['colorSpace']=color_space
         if panel_hints is not None:operation['panelHints']=panel_hints
+        if native_preview is not None:operation['nativePreview']=native_preview
         return self.edit(doc,base,'custom','安装本地算法',operation=operation,panel=panel)
 def main():
     ap=argparse.ArgumentParser(description='PhotoCore CLI. Use @file.json for a JSON body.')

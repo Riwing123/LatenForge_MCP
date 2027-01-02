@@ -6,7 +6,7 @@ from pathlib import Path
 from .native import native
 from .masks import alpha
 from . import warp,compute,custom,repair,icc
-from .media import (np,cv,EXPORT,array,proxy,uuid,size_fit,display_source)
+from .media import (np,cv,EXPORT,array,proxy,uuid,size_fit,display_source,display_region,blob)
 def linear_key(doc):
     s=doc['state']
     if (s.get('rt') or {}).get('wide'):return s['rt']['wide']
@@ -172,10 +172,16 @@ def _render(doc,edge,rect,source,linear):
                 x,y,tw,th=0,0,w,h
     else:x,y,tw,th=0,0,w,h
     roi=np.s_[y:y+th,x:x+tw]
+    native_effect=doc.get('nativePreview') or 'nativePreview' in (s.get('custom') or {})
     def base_pixels():
         if src is not None:return src[roi]
+        if derived and doc.get('_viewport') and native_effect:
+            return array(key)[roi]
         if derived:return icc.convert(array(derived)[roi],'linear-rec2020','srgb')
+        if interactive and s['custom'] and display_source(key):
+            return proxy(key,edge,draft=True)[roi]
         return proxy(key,edge)[roi]
+    interactive=bool(doc.get('_interactive') and source in ('current','overlay') and not rect and not linear and 0<edge<=1280)
     if source in ('original','base'):return np.ascontiguousarray(base_pixels())
     usemask=source=='overlay' or s['tone']['localEV'] or s['tone']['localSat']
     post_mask=bool(window and s['custom'].get('toneStage')=='after')
@@ -190,7 +196,6 @@ def _render(doc,edge,rect,source,linear):
     after=bool(s['custom'] and s['custom'].get('toneStage')=='after' and (ev or sat))
     painted=any(a.get('paints') for a in s.get('axes',()))
     motion=bool(moving or field is not None or painted)
-    interactive=bool(doc.get('_interactive') and source in ('current','overlay') and not rect and not linear and 0<edge<=1280)
     def working(a):
         result=compute.try_preview(a) if interactive else None
         return result if result is not None else icc.convert(a,'srgb','linear-rec2020',np.float32)
@@ -200,7 +205,17 @@ def _render(doc,edge,rect,source,linear):
     # A normal, unedited sRGB frame is the cached ICC conversion of RT's result.
     # Floating algorithms, masked work and wide exports consume the linear master.
     work=linear or floating or motion or (not after and (ev or sat))
-    if work:
+    look=s.get('look')
+    early=bool(look and look['strength'] and not look.get('afterCustom') and s['custom'] and not floating)
+    # Only a plain immutable input can use the viewport cache. Changes to
+    # geometry, upstream masks, LUTs, and RT drafts must run their usual path.
+    inspect=bool(window and doc.get('_viewport') and draft is None and not early
+                 and not motion and (after or not (ev or sat))
+                 and (not work or floating and wide)
+                 and blob(wide if floating else derived or key).is_file())
+    if inspect:
+        img=None
+    elif work:
         rgb=proxy(wide,edge,memory=bool(s.get('rt'))) if wide else None
         if rgb is not None and (rgb.shape!=(h,w,3) or rgb.dtype!=np.float32):
             raise ValueError('显影底图尺寸或精度错误')
@@ -219,27 +234,40 @@ def _render(doc,edge,rect,source,linear):
         else:img=working(src[roi])
     else:
         img=base_pixels().copy()
-    look=s.get('look')
     def apply_lut():
         lut=array(look['asset'])
         if lut.ndim!=4 or lut.shape!=(lut.shape[0],)*3+(3,) or lut.dtype!=np.float32 or not lut.flags.c_contiguous or not 2<=lut.shape[0]<=65:
             raise ValueError('无效 LUT 格式')
         native.cube16(_ptr(img),tw*th,_ptr(lut),len(lut),look['strength'])
-    early=bool(look and look['strength'] and not look.get('afterCustom') and s['custom'] and not floating)
     if s['custom']:
-        if not floating and img.dtype==np.float32:img=display(img)
+        if not inspect and not floating and img.dtype==np.float32:img=display(img)
         if early:apply_lut()
         cached=None
-        if interactive and floating and wide and not motion and s['custom'].get('toneStage')=='after':
+        if inspect:
+            ix,iy,iw,ih=window
+            region=np.s_[iy:iy+ih,ix:ix+iw]
+            def read_region(bounds):
+                if floating:return array(wide)[bounds]
+                return display_region(key,bounds)
+            img=custom.pool.render((lambda: array(wide)) if floating else base_pixels,
+                                   s['custom'],d['id'],inspection=(wide if floating else key,region),
+                                   tile_source=(w,h,read_region),interactive=bool(native_effect))
+        elif native_effect and (interactive or doc.get('_display')) and 0<edge<=3200:
+            img=custom.pool.render(img,s['custom'],d['id'],native=True,
+                                   interactive=interactive and not doc.get('_refining'))
+        elif interactive and not motion and not early and draft is None and (not floating or wide) and s['custom'].get('toneStage')=='after':
             op=s['custom']
-            cached=(d['id'],wide,w,h,op['hash'],tuple(sorted(op['params'].items())))
-            img=custom.pool.render(img,op,d['id'],preview_key=cached)
+            cache_key=(d['id'],wide if floating else key,w,h,op['hash'],tuple(sorted(op['params'].items())))
+            img=custom.pool.render(img,op,d['id'],preview_key=cache_key,interactive=not doc.get('_refining'))
+            if floating:cached=cache_key
+        elif interactive:
+            img=custom.pool.render(img,s['custom'],d['id'],interactive=not doc.get('_refining'))
         else:
             img=execute_custom(img,s['custom'],d['id'])
         if window:
             x,y,tw,th=rect=window
             roi=np.s_[y:y+th,x:x+tw]
-            img=img[roi].copy()
+            if not inspect:img=img[roi].copy()
             if m is not None and not post_mask:m=m[roi].copy()
         if after:
             if not floating:img=working(img)

@@ -48,7 +48,9 @@ def put(arr):
 DISPLAY='srgb16-'
 _views=OrderedDict()
 _views_lock=threading.RLock()
-_view_limit=160*1024**2
+# A 42 MP RGB16 display master and its working proxies fit together. A
+# larger camera file can still render without keeping its full display.
+_view_limit=320*1024**2
 
 def display_key(wide):
     return DISPLAY+safe_id(wide)
@@ -70,17 +72,23 @@ def array(key):
 def size_fit(w,h,edge):
     factor=min(1,edge/max(w,h))
     return max(1,round(w*factor)),max(1,round(h*factor))
-def _view(key,edge):
+def _view(key,edge,*,draft=False):
     # Cache only derived arrays, never a file mapping. Limit usage by bytes
     # across all photos and resolutions, including the full-size display.
     derived=display_source(key)
-    token=(key,edge)
+    token=(key,edge,'draft') if draft else (key,edge)
     with _views_lock:
+        if draft and (key,edge) in _views:
+            token=(key,edge)
         if token in _views and blob(derived or key).is_file():
             _views.move_to_end(token)
             return _views[token]
         if derived:
-            if edge:
+            if draft:
+                # The editor already holds this ICC-correct fit view. Keep
+                # second-generation proxies out of proofs and exports.
+                src=_view(key,1800)
+            elif edge:
                 src=_view(key,0)
             else:
                 src=array(derived)
@@ -101,10 +109,21 @@ def _view(key,edge):
             _views[token]=src
         return src
 
-def proxy(key,edge=1600,*,memory=False):
+def display_region(key,roi):
+    """Read a developed RGB16 window without materializing an absent master."""
+    derived=display_source(key)
+    if not derived:return array(key)[roi]
+    with _views_lock:
+        cached=_views.get((key,0))
+        if cached is not None and blob(derived).is_file():
+            _views.move_to_end((key,0))
+            return cached[roi]
+    return icc.convert(array(derived)[roi],'linear-rec2020','srgb')
+
+def proxy(key,edge=1600,*,memory=False,draft=False):
     if not edge:return array(key)
     if not isinstance(edge,(int,np.integer)) or edge<1:raise ValueError('无效的预览尺寸')
-    if memory or display_source(key):return _view(key,edge)
+    if memory or display_source(key):return _view(key,edge,draft=draft and 0<edge<=1280)
     path=blob(key)
     p=CACHE/f'{key}.{int(edge)}.npy'
     # A proxy is keyed by the immutable master. Reopening both memory maps
@@ -395,7 +414,7 @@ def import_master(path):
     if filehash(p)!=digest:raise ValueError('导入期间文件已变化')
     return m
 
-def encode(img,fmt='jpg',*,space='srgb',quantization='legacy'):
+def encode(img,fmt='jpg',*,space='srgb',quantization='legacy',png_compression=2):
     if fmt=='jpg':
         from .quantize import reduce8
         s=io.BytesIO(); Image.fromarray(reduce8(img,quantization)).save(s,'JPEG',quality=94,subsampling=0,icc_profile=icc.profile(space))
@@ -403,6 +422,6 @@ def encode(img,fmt='jpg',*,space='srgb',quantization='legacy'):
     if fmt=='png':
         if img.ndim==3:
             from .exporting import _png, Options
-            return _png(img,Options(space=space,pngCompression=2))
+            return _png(img,Options(space=space,pngCompression=png_compression))
         return cv.imencode('.png',img)[1].tobytes()
     raise ValueError('未知类型')

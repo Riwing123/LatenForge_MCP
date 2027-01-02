@@ -58,4 +58,5 @@ operation = {"op": "edit", "patch": patch, "title": "局部修复"}
 - 「修形」中的可用预设会直接改变照片。请读 `photoGuidance.portraitContext` 核对成片中已有的调整和本次待处理项，避免再施加相同强度。纯文字模式按原文、照片、已存偏好和特征库自主处理。类 MDX 智能面板可继续微调新方案。若已有下巴参数 `warp.curve`，可用 `<Portrait category="face" section="脸型" label="调整下巴" bind="warp.curve" />` 显示带图标的滑块。不要在面板中复制预设选择器或猜测参数。
 - `s.tune(doc, rev, **values)` 可调整已有方案。`source='warp_diff'` 用于查看自主修形引起的变化。对比无损像素时选 PNG。保护核心只约束该方案的几何形变，冻结所有编辑的 RGB 可用 protect 操作。
 - 主代理自主选择算法与调色顺序。自定义算法依赖输入颜色或亮度时，可以通过 `Studio.install(..., panel_hints=..., tone_stage="after")` 声明控件目标、依赖和整体调色位置。面板子代理只建议布局与顺序。查看 `panelReview` 或调用 `pc_panel_review(doc,base)` 可获得本机小图检查结果。根据实际效果决定是否调整，勿把提示当作必须执行的指令。[参数示例](bridge.md#给自定义算法提供设计信息)
+- 频繁调色和放大检查时，可用 [C++ 与 OpenCL 分块预览](native-effects.md)。把不依赖滑杆的选区、纹理特征交给 `pc_prepare`，让 `pc_apply` 根据本张照片的参数混色。保留 `render(image, params)` 用于导出和回退。算法不可分块时可直接使用原有 Python 路径。
 - 使用已有字段组合交互画布。新算法可先发布新通道，随后调整面板。示例和协议见 [docs/bridge.md](bridge.md)。

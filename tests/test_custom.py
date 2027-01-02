@@ -2,6 +2,9 @@
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 from multiprocessing.shared_memory import SharedMemory
+from pathlib import Path
+import os
+import shutil
 import time
 
 import numpy as np
@@ -119,6 +122,56 @@ def test_worker_rechecks_trust_and_content(pool, tmp_path):
     assert not pool.status()['workers']
 
 
+def test_viewport_reuses_exact_pixels_but_not_stale_or_untrusted_frames(pool,tmp_path,monkeypatch):
+    from app import custom
+    op=install(tmp_path,"def render(image, params): return image[:, ::-1]+params['lift']",lift=9)
+    frame=np.arange(180,dtype=np.uint16).reshape(5,12,3)
+    reads=[]
+    def source():
+        reads.append(True)
+        return frame
+    def tile(x,master='one'):
+        return pool.render(source,op,'doc',inspection=(master,np.s_[1:4,x:x+4]))
+    first=tile(1)
+    first[:]=0
+    assert np.array_equal(tile(3),frame[:,::-1][1:4,3:7]+9)
+    assert len(reads)==1
+    op['params']['lift']=11
+    assert np.array_equal(tile(2),frame[:,::-1][1:4,2:6]+11)
+    assert len(reads)==2
+    monkeypatch.setattr(custom,'INSPECTION_BYTES',frame.nbytes-1)
+    tile(1,'two')
+    tile(3,'two')
+    assert len(reads)==4
+    monkeypatch.setattr(custom,'INSPECTION_BYTES',frame.nbytes)
+    tile(3)
+    (tmp_path/'trusted'/op['hash']).unlink()
+    with pytest.raises(ValueError,match='信任'):
+        tile(3)
+
+
+def test_drag_uses_independent_lane_during_inspection(pool,tmp_path):
+    # A blocked full render must not hold a slider behind its pipe.
+    from threading import Event
+    op=install(tmp_path,'def render(image, params): return image+1')
+    img=np.zeros((6,8,3),np.uint16)
+    waiting,release=Event(),Event()
+    def full():
+        waiting.set()
+        assert release.wait(15)
+        return img
+    with ThreadPoolExecutor(max_workers=2) as threads:
+        tile=threads.submit(pool.render,full,op,'doc',inspection=('one',np.s_[:2,:3]))
+        try:
+            assert waiting.wait(5)
+            slider=threads.submit(pool.render,img,op,'doc',interactive=True)
+            assert np.all(slider.result(timeout=10)==1)
+            assert pool.status()['workers']==2
+        finally:
+            release.set()
+        assert tile.result().shape==(2,3,3)
+
+
 @pytest.mark.parametrize('failure, message', [
     ('return image[:1]', 'RGB16'),
     ('return image.astype("uint8")', 'RGB16'),
@@ -183,3 +236,90 @@ def render(image, params):
         bad['colorSpace']='linear-rec2020'
         with pytest.raises(ValueError):
             pool.render(frame,bad,'doc')
+
+
+@pytest.mark.parametrize('device',['cpu','gpu'])
+def test_native_tiles_reuse_features_and_preserve_reference(pool,tmp_path,monkeypatch,device):
+    import cv2 as cv
+    from app import custom
+    from examples.native_color import render
+    if device=='cpu' and not (shutil.which('g++') or shutil.which('clang++')):
+        pytest.skip('No C++ compiler')
+    monkeypatch.setenv('PHOTOCORE_DEVICE',device)
+    op=install(tmp_path,(custom.ROOT/'examples/native_color.py').read_text(encoding='utf8'),amount=33)
+    op['nativePreview']=dict(halo=4,thumbnail=[160,100])
+    frame=np.random.default_rng(1001).integers(0,65536,(585,1089,3),dtype=np.uint16)
+    def inspect(x,master):
+        roi=np.s_[208:522,x:x+387]
+        out=pool.render(lambda:frame,op,'photo',inspection=(master,roi),interactive=True)
+        assert cv.absdiff(out,render(frame,op['params'])[roi]).max()<=1
+        return pool.status()['native'][0]
+    first=inspect(612,'a')
+    if device=='gpu' and not first['backend'].startswith('OpenCL'):
+        assert os.getenv('PHOTOCORE_REQUIRE_GPU')!='1',first
+        pytest.skip('OpenCL GPU unavailable')
+    if device=='cpu':assert first['backend']=='C++',first
+    assert first['prepared']==4 and first['pixels']<frame.shape[0]*frame.shape[1]
+    op['params']['amount']=-42
+    second=inspect(671,'a')
+    assert second['hits']==4 and second['prepared']==4 and second['controlsOnly']
+    frame[:]=65535-frame
+    third=inspect(671,'b')
+    assert third['prepared']==8 and third['hits']==4 and not third['controlsOnly']
+    reads=[]
+    def get_window(roi):
+        reads.append('region')
+        return frame[roi]
+    def full():
+        reads.append('full')
+        return frame
+    for value in (8,17):
+        op['params']['amount']=value
+        roi=np.s_[62:189,310:580]
+        out=pool.render(full,op,'photo',inspection=('c',roi),tile_source=(1089,585,get_window),interactive=True)
+        assert cv.absdiff(out,render(frame,op['params'])[roi]).max()<=1
+    assert reads==['full','region']
+    # Ordinary renders use the script's canonical full-image function.
+    assert np.array_equal(pool.render(frame,op,'photo'),render(frame,op['params']))
+
+
+def test_local_native_companion_is_scoped_to_trusted_content(pool,tmp_path,monkeypatch):
+    from app import custom
+    import photocore
+    from examples.native_color import render
+    if not (shutil.which('g++') or shutil.which('clang++')):
+        pytest.skip('No C++ compiler')
+    monkeypatch.setenv('PHOTOCORE_DEVICE','cpu')
+    source=custom.ROOT/'examples/native_color.py'
+    op=install(tmp_path,source.read_text(encoding='utf8').split('native_effect =')[0],amount=47)
+    monkeypatch.setattr(photocore,'ROOT',tmp_path)
+    monkeypatch.setattr(custom,'TRUSTED',tmp_path/'.runtime/trusted')
+    custom.TRUSTED.mkdir(parents=True)
+    sdk=photocore.Studio(thread='')
+    monkeypatch.setattr(sdk,'request',lambda name:{'project':str(tmp_path)})
+    with pytest.raises(ValueError,match='trusted'):
+        sdk.accelerate(op['hash'],source)
+    (custom.TRUSTED/op['hash']).touch()
+    assert not custom.native_profile(op)
+    digest=sdk.accelerate(op['hash'],source,halo=4,thumbnail=[160,100])
+    frame=np.random.default_rng(90).integers(0,65536,(111,145,3),dtype=np.uint16)
+    out=pool.render(frame,op,'a',native=True)
+    assert np.max(np.abs(out.astype(int)-render(frame,op['params'])))<=1
+    assert pool.status()['native'][0]['backend']=='C++'
+    assert not custom.native_profile(dict(op,hash='e'*64))
+    (custom.TRUSTED/'native'/(digest+'.py')).write_text('raise SystemExit()',encoding='utf8')
+    assert not custom.native_profile(op)
+    assert np.array_equal(pool.render(frame,op,'a',native=True),render(frame,op['params']))
+    sdk.accelerate(op['hash'],None)
+    assert not custom.native_profile(op)
+
+
+def test_broken_native_effect_uses_original_renderer(pool,tmp_path):
+    from app import custom
+    op=install(tmp_path,'def render(image,params): return 65535-image')
+    op['nativePreview']={}
+    img=np.full((25,31,3),666,np.uint16)
+    assert np.all(pool.render(img,op,'demo',native=True)==65535-666)
+    assert pool.status()['native'][0]['backend']=='Python'
+    for invalid in ({'halo':-1},{'halo':True},{'thumbnail':[0,128]},{'path':'arbitrary'}):
+        with pytest.raises(ValueError):custom.preview_layout(invalid)

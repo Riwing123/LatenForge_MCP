@@ -355,11 +355,24 @@ def view(doc:str,body:dict,request:Request):
     if canvas not in ('srgb','display-p3'):
         raise ValueError('画布支持 sRGB 或 Display P3')
     interactive=fmt=='rgba'
-    fast=(request.state.actor=='user' and not rect and canvas=='srgb' and body.get('draft') is True
+    direct=fmt=='rgb16'
+    if direct and (request.state.actor!='user' or not rect or patch or source!='current'
+                   or canvas!='srgb' or body.get('preview_edge') is not None or body.get('draft')):
+        raise ValueError('RGB16 直传仅供工作台原尺寸 sRGB 裁片')
+    crop_drag=bool(interactive and rect and source=='current' and rect[2]*rect[3]<=2400000
+                   and isinstance(patch,dict) and set(patch)=={'params'} and body.get('preview_edge') is None)
+    fast=(request.state.actor=='user' and (not rect or crop_drag) and canvas=='srgb' and body.get('draft') is True
           and (source=='current' and fmt in ('jpg','rgba') or source=='overlay' and interactive))
     if interactive and (not fast or edge>1280):
         raise ValueError('RGBA 仅供工作台当前画面的交互预览')
     d=get(doc,body.get('head'),resolve=not fast)
+    if crop_drag:
+        s=d['state']
+        if (not d.get('nativePreview') or rawtherapee.pending(s) or
+                s.get('warp') or s['points'] or s.get('axes') or s.get('look') or
+                s['layers'] or s['tone']['localEV'] or s['tone']['localSat']):
+            raise ValueError('RGBA 局部交互需要可分块的独立调色算法')
+        d['_viewport']=True
     if fast and rawtherapee.pending(d['state']):
         patch={'develop':{},**(patch or {})}
     if source not in ('proof','current','original','standard','neutral','unclipped'):
@@ -371,7 +384,13 @@ def view(doc:str,body:dict,request:Request):
         source='current'
     if patch:
         d=clean_preview(d,patch,draft=edge if fast else 0,moving=interactive and body.get('moving') is True)
-    if interactive:d['_interactive']=True
+    if interactive:
+        d['_interactive']=True
+        d['_refining']=body.get('moving') is False
+    if request.state.actor=='user' and source=='current' and not rect and fmt=='jpg' and canvas=='srgb':
+        d['_display']=True
+    if request.state.actor=='user' and rect and not patch and source=='current' and fmt in ('png','rgb16'):
+        d['_viewport']=True
     preview_edge=body.get('preview_edge')
     if preview_edge is not None and (not rect or type(preview_edge)!=int or not 64<=preview_edge<=3200 or fmt=='stats'):
         raise ValueError('局部预览需要 rect，最长边为 64 至 3200 像素')
@@ -401,13 +420,23 @@ def view(doc:str,body:dict,request:Request):
                 fmt='png'
         if fmt=='stats':
             return diagnostics.preview(img)
+        if direct:
+            if img.dtype!=np.uint16 or img.shape!=(rect[3],rect[2],3):
+                raise ValueError('原尺寸裁片尺寸或精度错误')
+            rgb=np.ascontiguousarray(img,dtype='<u2')
+            return Response(memoryview(rgb).cast('B'),media_type='application/octet-stream',
+                headers={'X-Render-Quality':'final','X-Head':str(d['head']),
+                         'X-Pixel-Format':'rgb16le-srgb','X-Size':f'{img.shape[1]}x{img.shape[0]}'})
         if interactive:
             # Local transport only. ImageData expects straight RGBA8 in sRGB.
             rgba=cv.cvtColor(cv.convertScaleAbs(img,alpha=1/257.),cv.COLOR_RGB2RGBA)
             return Response(memoryview(rgba).cast('B'),media_type='application/octet-stream',
                 headers={'X-Render-Quality':'draft','X-Head':str(d['head']),
                          'X-Size':f'{img.shape[1]}x{img.shape[0]}'})
-        data=encode(img,fmt,space=canvas,quantization=quantize.mode(d))
+        # A local viewport keeps the same RGB16 samples and ICC profile.
+        # Deflating a noisy tile can cost more than reading it from cache.
+        data=encode(img,fmt,space=canvas,quantization=quantize.mode(d),
+                    png_compression=0 if d.get('_viewport') else 2)
         media='image/png' if fmt=='png' else 'image/jpeg'
         if request.state.live and not d['paused'] and patch and source=='current':
             request.state.frame=(data,media,d['head'],d['rev'],rect)

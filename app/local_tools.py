@@ -49,7 +49,7 @@ def inventory(*, direct_only=False):
          needs='原片可读。pc_develop 查看参数、当前 PP3 与可用范围。profile 会重置整份 RT 配方。',
          output='返回共享显影参数和高精度底图。pc_view 可选 standard、neutral、unclipped、current，rect 查看原尺寸。',
          avoid='确认传感器过曝用 pc_raw；局部曝光和饱和度用蒙版及 tone.localEV、tone.localSat。',
-         fallback='超出 RT 能力时可直接用 Studio.install 编写单图算法。由智能体自主选择。',
+         fallback='可按单张照片自主设计 Studio.install 算法。频繁调色可选 native_preview，见 docs/native-effects.md 和 examples/native_color.py。原有 Python render 仍可独立使用。',
          call='pc_edit · patch.develop 或 op=develop, settings；pc_export · pp3',
          missing=[] if rawtherapee.WORKER.is_file() else ['lf-rt-engine.exe'])
     cmm=icc.runtime_status()

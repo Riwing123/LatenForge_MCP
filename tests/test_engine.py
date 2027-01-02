@@ -31,6 +31,22 @@ def test_tile_exact(d):
     img=render(d,0)
     assert np.array_equal(img[39:301,105:402],render(d,rect=(105,39,297,262)))
     assert not np.array_equal(img,render(d,0,source='original'))
+
+def test_draft_proxy_never_replaces_exact_display(monkeypatch):
+    from app import media
+    rng=np.random.default_rng(43)
+    source=rng.random((249,2025,3),dtype=np.float32)
+    key=media.display_key(put(source))
+    # Simulate a master above the memory budget, but a cached fit bitmap.
+    monkeypatch.setattr(media,'_view_limit',248*1800*6)
+    fit=media.proxy(key,1800)
+    draft=media.proxy(key,384,draft=True)
+    assert np.array_equal(draft,cv.resize(fit,size_fit(2025,249,384),interpolation=cv.INTER_AREA))
+    exact=media.proxy(key,384)
+    assert not np.array_equal(exact,draft)
+    assert np.array_equal(exact,cv.resize(icc.convert(source,'linear-rec2020','srgb'),
+                                        size_fit(2025,249,384),interpolation=cv.INTER_AREA))
+
 def test_mask_lock(d):
     d=cmd(d,'stroke',stroke={'kind':'path','path':'M 400 100 L 460 100 C 460 125 460 160 460 200 L 400 200 Z'})
     d=cmd(d,'protect')
@@ -119,10 +135,34 @@ def test_custom_sdk_preview_history_export_and_shutdown(d, tmp_path, monkeypatch
             return r.json() if 'json' in r.headers['content-type'] else r.content
         monkeypatch.setattr(sdk, 'request', request)
         first = sdk.install(doc, d['rev'], ROOT/'examples/curve.py', params, panel)
+        # Only the workbench's unpatched crop may reuse an entire operation.
+        # Overlapping tiles and the next saved parameter value must match
+        # the full, independent algorithm evaluation exactly.
+        def viewport(x,head,fmt='png'):
+            resp=client.post('/api/view/'+doc,headers={'X-Agent':'','X-PC':'1'},
+                json=dict(head=head,format=fmt,rect=[x,13,97,41]))
+            assert resp.status_code==200
+            if fmt=='rgb16':
+                assert resp.headers['X-Pixel-Format']=='rgb16le-srgb'
+                assert resp.headers['X-Size']=='97x41' and resp.headers['X-Head']==str(head)
+                return np.frombuffer(resp.content,'<u2').reshape(41,97,3)
+            return cv.imdecode(np.frombuffer(resp.content,np.uint8),-1)[:,:,::-1]
+        client.get('/')
+        for x in (8,20):
+            assert np.array_equal(viewport(x,first['head']),curve(original,params)[13:54,x:x+97])
+            assert np.array_equal(viewport(x,first['head'],'rgb16'),viewport(x,first['head']))
+        assert client.post('/api/view/'+doc,json=dict(format='rgb16',rect=[0,0,5,5])).status_code==400
+        for options in (dict(rect=None),dict(source='original'),dict(patch={'params':{'lift':9}}),
+                        dict(canvas='display-p3'),dict(preview_edge=99),dict(draft=True)):
+            resp=client.post('/api/view/'+doc,headers={'X-Agent':'','X-PC':'1'},
+                             json={'format':'rgb16','rect':[0,0,5,5],**options})
+            assert resp.status_code==400
+        assert custom.pool._inspection is not None
         roi = sdk.pixels(doc, [8, 13, 97, 41], patch={'params':{'lift':20}})
         assert np.array_equal(roi, expected[13:54, 8:105])
         assert get(doc)['head'] == first['head']
         saved = sdk.edit(doc, first['rev'], patch={'params':{'lift':20}})
+        assert np.array_equal(viewport(8,saved['head']),expected[13:54,8:105])
         assert np.array_equal(render(saved, 0), expected)
         # A Codex algorithm stays live across a joint panel + PP3 edit and undo.
         controls='<Slider bind="develop.exposure" />\n<Slider bind="custom.lift" />'

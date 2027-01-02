@@ -225,7 +225,8 @@ def apply(doc,body,actor):
             k=safe_id(meta['hash'])
             if not (custom.TRUSTED/k).is_file():raise ValueError('算法未经本机确认')
             meta={'hash':k,'params':{k:float(v) for k,v in meta['params'].items()},
-                  **{key:meta[key] for key in ('toneStage','panelHints','colorSpace') if key in meta}}
+                  **{key:meta[key] for key in ('toneStage','panelHints','colorSpace','nativePreview') if key in meta}}
+            if 'nativePreview' in meta:custom.preview_layout(meta['nativePreview'])
         s.update(custom=meta,panel=body.get('panel',DEFAULT_PANEL))
         test=clean_preview(d,{'panel':s['panel']})
         render(test,400)

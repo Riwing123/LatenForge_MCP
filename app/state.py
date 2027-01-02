@@ -212,6 +212,9 @@ def validate(s,d):
         if obj.inputICC.wide and not blob(obj.inputICC.wide).is_file():
             raise ValueError('缺少输入色彩底图')
     if obj.custom is not None:
+        if 'nativePreview' in obj.custom:
+            from .custom import preview_layout
+            preview_layout(obj.custom['nativePreview'])
         if obj.custom.get('colorSpace','srgb') not in ('srgb','linear-rec2020'):
             raise ValueError('不支持的扩展色彩空间')
         if obj.custom.get('toneStage','before') not in ('before','after'):raise ValueError('无效的调色顺序')
@@ -326,6 +329,9 @@ def get(doc,rev_id=None,*,resolve=True):
         from .color import describe
         from .rt_preview import staged
         out['rtPreview']=staged.available()
+        if state.get('custom'):
+            from .custom import native_profile
+            out['nativePreview']=bool(native_profile(state['custom']))
         from .rawtherapee import DRAFT_EDGE
         out['rtDraftEdge']=DRAFT_EDGE
         out['color']=describe(out)

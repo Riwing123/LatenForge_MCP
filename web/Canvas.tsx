@@ -2,6 +2,7 @@ import {tr} from './i18n'
 import {CanvasSpace,Proof,text as ct,spaceNames} from './ColorSpace'
 import React,{useState,useEffect,useRef,useLayoutEffect} from 'react'
 import {Guides,Region} from './Warp'
+import {viewportRenderer} from './Viewport'
 import {api,request,Doc,Point,Act,Tool,Stroke} from './api'
 import type {Frame} from './Activity'
 import {Minus,Plus,Scan,Columns2,Hand,MoveDiagonal,Eye,Undo2} from 'lucide-react'
@@ -36,8 +37,9 @@ export function Canvas({reference,proof,onSample,canvas,frame,renderScenes,vecto
  const el=useRef<HTMLDivElement>(null), img=useRef<HTMLImageElement>(null)
  const raster=useRef<HTMLCanvasElement>(null),lastHistogram=useRef(0)
  const [hasRaster,setHasRaster]=useState(false)
+ const [rasterRect,setRasterRect]=useState<number[]|null>(null)
  const [area,A]=useState([0,0]),[zoom,Z]=useState(1),[pan,B]=useState<XY>([0,0]),[cut,C]=useState(50)
- const [url,U]=useState(''),[orig,O]=useState(''),[tile,T]=useState<any>(null),[line,L]=useState<XY[]>([]),[preview,P]=useState(false)
+ const [url,U]=useState(''),[orig,O]=useState(''),[loadedTile,T]=useState<any>(null),[line,L]=useState<XY[]>([]),[preview,P]=useState(false)
  const [provisional,V]=useState<Point[]|null>(null),drag=useRef<any>(null)
  const pts:Point[]=provisional||patch.points||doc.state.points
  const fit=Math.max(.001,Math.min((area[0]-24)/w,(area[1]-24)/h)),scale=fit*zoom
@@ -71,19 +73,33 @@ export function Canvas({reference,proof,onSample,canvas,frame,renderScenes,vecto
  const usePatch=reference?'{}':JSON.stringify({...patch,...(provisional?{points:provisional}:{})})
  // Quantized sizes avoid reallocating RT's preview for each pixel of a resize.
  const screen=Math.min(Math.max(w,h),Math.max(width,height)*window.devicePixelRatio)
+ const wantsTile=scale>=1||(zoom>1&&scale>=.55)
  // Preserve sub-pixel lid and lip edits while scrubbing. Landmark fitting and
  // velocity grids are cached, so this does not trigger a full development.
+ const custom=!!doc.state.custom
+ const native=!!doc.nativePreview
+ const state=doc.state
+ const vx=clamp(Math.floor(-left/scale),0,w),vy=clamp(Math.floor(-top/scale),0,h)
+ const vw=Math.min(w-vx,Math.ceil(area[0]/scale)+2),vh=Math.min(h-vy,Math.ceil(area[1]/scale)+2)
+ const crop=native&&wantsTile&&area[0]&&canvas==='srgb'&&!pending&&!compare&&source==='current'&&
+    !state.warp&&!state.points.length&&!state.axes?.length&&!state.look&&!state.layers.length&&
+    !state.tone.localEV&&!state.tone.localSat&&vw>0&&vh>0&&vw*vh<=2400000?[vx,vy,vw,vh]:null
+ const cropDrag=crop&&patch.params&&Object.keys(patch).length===1
+ const dragBudget=useRef({edge:native?576:384,fast:0})
+ useEffect(()=>{dragBudget.current={edge:native?576:384,fast:0}},[id,doc.state.custom?.hash])
+ const normalEdge=clamp(Math.round(screen/128)*64,384,zoom>1.2?768:doc.rtDraftEdge||576)
  const liveEdge=patch.axes?clamp(Math.round(screen/128)*128,896,1152)
-   :clamp(Math.round(screen/128)*64,384,zoom>1.2?768:doc.rtDraftEdge||576)
+   :custom?Math.min(normalEdge,Math.max(zoom>1.2?512:320,dragBudget.current.edge)):normalEdge
  const idleEdge=patch.axes?1280:clamp(Math.ceil(screen/128)*128,640,1280)
  const [refined,refine]=useState('')
  useEffect(()=>{
-   if(!quick||!moving){refine('');return}
-   const t=setTimeout(()=>refine(usePatch),220)
+   if(!quick||!moving||cropDrag){refine('');return}
+   const t=setTimeout(()=>refine(usePatch),custom?340:220)
    return()=>clearTimeout(t)
- },[quick,moving,usePatch])
+ },[quick,moving,usePatch,custom,cropDrag])
  const edge=quick?(!moving||refined===usePatch?idleEdge:liveEdge):usePatch==='{}'?1800:1152
- const query=JSON.stringify({source,canvas:quick?'srgb':canvas,paired,...target,edge,visual:doc.visual??doc.head,patch:JSON.parse(usePatch)})
+ const query=JSON.stringify({source,canvas:quick?'srgb':canvas,paired,...target,edge,visual:doc.visual??doc.head,patch:JSON.parse(usePatch),
+   ...(cropDrag?{rect:crop}:{})})
  // Load the RAW before the first gesture. Never paint the warm-up frame.
  const wantsRT=doc.rtPreview&&(tool==='调色'||tool==='暗房'||tool==='智能面板')
  useEffect(()=>{
@@ -99,6 +115,22 @@ export function Canvas({reference,proof,onSample,canvas,frame,renderScenes,vecto
  const setZoom=(n:number,x=0,y=0)=>{
     const next=clamp(n,1,Math.max(3,4/fit))
     Z(next);B(next===1?[0,0]:[(pan[0]-x)*next/zoom+x,(pan[1]-y)*next/zoom+y])
+ }
+ const wheel=useRef({raf:0,delta:0,x:0,y:0})
+ useEffect(()=>()=>cancelAnimationFrame(wheel.current.raf),[])
+ function scrollZoom(e:React.WheelEvent){
+   const motion=wheel.current
+   motion.delta+=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?area[1]:1)
+   motion.x=e.clientX;motion.y=e.clientY
+   if(motion.raf)return
+   motion.raf=requestAnimationFrame(()=>{
+     motion.raf=0
+     const node=el.current
+     if(!node)return
+     const r=node.getBoundingClientRect()
+     setZoom(zoom*Math.exp(-motion.delta*.0015),motion.x-r.left-area[0]/2,motion.y-r.top-area[1]/2)
+     motion.delta=0
+   })
  }
  useLayoutEffect(()=>{
    // Keep the viewport and current zoom tile while settings cover the editor.
@@ -118,7 +150,8 @@ export function Canvas({reference,proof,onSample,canvas,frame,renderScenes,vecto
  // The staged processor is serial, but it can start the next frame while
  // the previous one goes through the local algorithm and display conversion.
  // Drop intermediate pointer events and reject late responses in both slots.
- const queue=useRef({latest:null as any,active:new Set<AbortController>(),context:'',issued:0,shown:0,closed:false})
+ const queue=useRef({latest:null as any,active:new Set<AbortController>(),context:'',issued:0,shown:0,closed:false,
+   customHead:null as number|null})
  useEffect(()=>{
    const q=queue.current;q.closed=false
    return()=>{q.closed=true;q.latest=null;q.active.forEach(c=>c.abort());q.active.clear()}
@@ -127,22 +160,33 @@ export function Canvas({reference,proof,onSample,canvas,frame,renderScenes,vecto
    const q=queue.current
    // Keep proofs and 1:1 inspection on verified pixels.
    const wait=(pending||patch.develop&&!reference)&&!fastRT
-   const context=JSON.stringify([doc.head,quick,source,paired,target,canvas])
+   const refining=custom&&quick&&moving&&edge!==liveEdge
+   const context=JSON.stringify([doc.head,quick,source,paired,target,canvas,refining])
    if(wait||q.context!==context){
      q.active.forEach(c=>c.abort());q.active.clear()
      q.context=context;q.latest=null
    }
    if(wait){P(false);return}
-   q.latest={...JSON.parse(query),settings,draft:quick,head:doc.head,...(quick?{format:'rgba',moving}:{})}
+   const requestFrame={...JSON.parse(query),settings,draft:quick,head:doc.head,...(quick?{format:'rgba',moving:moving&&!refining}:{})}
+   // Warm the interactive lane on open. On release the commit can also
+   // outrun the last pointer frame. Show a small frame before the final.
+   const bridge=(!url||q.customHead!==null&&doc.head!==q.customHead)&&!quick&&custom&&source==='current'&&
+     canvas==='srgb'&&!paired&&usePatch==='{}'
+   q.customHead=quick&&patch.params?doc.head:null
+   q.latest=bridge?{...requestFrame,draft:true,format:'rgba',moving:true,edge:liveEdge,
+     ...(crop?{rect:crop,patch:{params:doc.state.custom.params}}:{})}:requestFrame
    async function pump(){
      if(q.closed)return
      if(!q.latest){if(!q.active.size)P(false);return}
-     if(q.active.size>=(q.latest.draft?2:1))return
+     // An operation worker is serial. Keep exactly one pending value and
+     // replace it in place while the previous one is being processed.
+     if(q.active.size>=(q.latest.draft&&!custom?2:1))return
      const {paired:pair,settings:rendered,...req}=q.latest;q.latest=null
      const ctl=new AbortController(),seq=++q.issued
      q.active.add(ctl);P(true)
      try{
        if(req.draft){
+         const started=performance.now()
          const response=await request('view/'+id,req,ctl.signal)
          const [w,h]=(response.headers.get('X-Size')||'').split('x').map(Number)
          const rgba=await response.arrayBuffer()
@@ -155,9 +199,16 @@ export function Canvas({reference,proof,onSample,canvas,frame,renderScenes,vecto
          const ctx=plane.getContext('2d',{alpha:false})
          if(!ctx)throw Error(ct('预览画布不可用','Preview canvas is unavailable'))
          ctx.putImageData(new ImageData(new Uint8ClampedArray(rgba),w,h),0,0)
+         setRasterRect(req.rect??null)
+         if(custom&&!req.rect&&req.moving&&req.patch?.params&&zoom<=1.2&&!patch.axes){
+           const elapsed=performance.now()-started,budget=dragBudget.current
+           budget.fast=elapsed<24?budget.fast+1:0
+           if(elapsed>52)budget.edge=Math.max(320,req.edge-64)
+           else if(budget.fast>=4){budget.edge=Math.min(normalEdge,req.edge+64);budget.fast=0}
+         }
          q.shown=seq
          setShown(req.source==='current'?rendered:null);setHasRaster(true)
-         if(performance.now()-lastHistogram.current>150)histogram(plane)
+         if(!req.rect&&performance.now()-lastHistogram.current>150)histogram(plane)
          return
        }
        const read=(body:any)=>api('view/'+id,body,true,ctl.signal)
@@ -175,7 +226,8 @@ export function Canvas({reference,proof,onSample,canvas,frame,renderScenes,vecto
        if(!ctl.signal.aborted)pump()
      }
    }
-   if(scale>=.55&&!quick&&usePatch==='{}'&&area[0]){
+   if(bridge){pump();q.latest=requestFrame;return}
+   if(wantsTile&&!quick&&usePatch==='{}'&&area[0]&&!custom){
      // Give a newly visible 1:1 tile first access to the operation worker.
      const later=setTimeout(pump,110)
      return()=>clearTimeout(later)
@@ -191,26 +243,68 @@ export function Canvas({reference,proof,onSample,canvas,frame,renderScenes,vecto
  useEffect(()=>()=>{if(clean)URL.revokeObjectURL(clean)},[clean])
  useEffect(()=>()=>{if(url)URL.revokeObjectURL(url)},[url])
  useEffect(()=>()=>{if(orig)URL.revokeObjectURL(orig)},[orig])
- useEffect(()=>()=>{if(tile){URL.revokeObjectURL(tile.url);if(tile.original)URL.revokeObjectURL(tile.original)}},[tile])
+ // Moving the viewport doesn't change any pixels. Retain the last sharp tile
+ // at its photo coordinates and collapse new positions into one pending crop.
+ const detail=useRef<HTMLCanvasElement>(null),gpu=useRef<ReturnType<typeof viewportRenderer>>(null)
+ const [direct,allowDirect]=useState(true)
+ useEffect(()=>()=>{gpu.current?.close();gpu.current=null},[])
+ const tileView=JSON.stringify([id,doc.head,query,compare,direct])
+ const inspecting=wantsTile&&!pending&&usePatch==='{}'&&!!area[0]
+ const tile=inspecting&&loadedTile?.view===tileView?loadedTile:null
+ const [loadingTile,setLoadingTile]=useState(false)
+ const inFlight=useRef<Promise<void>|null>(null)
+ useEffect(()=>()=>{if(loadedTile?.url)URL.revokeObjectURL(loadedTile.url);if(loadedTile?.original)URL.revokeObjectURL(loadedTile.original)},[loadedTile])
+ useEffect(()=>{if(loadedTile&&loadedTile.view!==tileView)T(null)},[tileView])
  useEffect(()=>{
-    T(null)
-    if(scale<.55||pending||usePatch!=='{}'||!area[0])return
+    setLoadingTile(false)
+    if(!inspecting)return
+    const [x,y,tw,th]=[vx,vy,vw,vh]
+    if(tw<=0||th<=0)return
+    if(tile&&x>=tile.x&&y>=tile.y&&x+tw<=tile.x+tile.tw&&y+th<=tile.y+tile.th)return
     let active=true
-    const ctl=new AbortController()
-    const timer=setTimeout(async()=>{
-      const x=clamp(Math.floor(-left/scale),0,w),y=clamp(Math.floor(-top/scale),0,h)
-      const tw=Math.min(w-x,Math.ceil(area[0]/scale)+2),th=Math.min(h-y,Math.ceil(area[1]/scale)+2)
-      if(tw<=0||th<=0)return
+    async function inspect(){
       const geometry={head:doc.head,rect:[x,y,tw,th],canvas,format:'png'}
       const req={...geometry,source,...target}
-      const read=(body:any)=>api('view/'+id,body,true,ctl.signal)
+      const read=(body:any)=>api('view/'+id,body,true)
+      // Paired views and tagged proof spaces stay on the ICC PNG path.
+      // Fall back to it too if the browser cannot maintain an integer texture.
+      if(direct&&!compare&&source==='current'&&canvas==='srgb'&&detail.current){
+        try{
+          const renderer=gpu.current??=viewportRenderer(detail.current,()=>allowDirect(false))
+          if(renderer){
+            const response=await request('view/'+id,{...req,format:'rgb16'})
+            const pixels=await response.arrayBuffer()
+            if(!active)return
+            if(response.headers.get('X-Pixel-Format')==='rgb16le-srgb'&&
+                response.headers.get('X-Render-Quality')==='final'&&
+                response.headers.get('X-Head')===String(doc.head)&&
+                response.headers.get('X-Size')===tw+'x'+th&&renderer.draw(pixels,tw,th)){
+              T({view:tileView,direct:true,x,y,tw,th})
+              return
+            }
+          }
+        }catch{/* The regular PNG request below will report any render failure. */}
+        if(active)allowDirect(false)
+        return
+      }
       try{
         const [blob,original]=await Promise.all([read(req),compare?read(paired?unmarked(req):{...geometry,source:'original'}):null])
-        if(active)T({url:URL.createObjectURL(blob),original:original&&URL.createObjectURL(original),x,y,tw,th})
+        if(active)T({view:tileView,url:URL.createObjectURL(blob),original:original&&URL.createObjectURL(original),x,y,tw,th})
       }catch(e:any){if(active)report(e.message)}
-    },65)
-    return()=>{active=false;ctl.abort();clearTimeout(timer)}
- },[query,area,scale,left,top,compare,pending])
+    }
+    const timer=setTimeout(async()=>{
+      setLoadingTile(true)
+      if(inFlight.current)await inFlight.current
+      if(!active)return
+      const task=inspect()
+      inFlight.current=task
+      try{await task}finally{
+        if(inFlight.current===task)inFlight.current=null
+        if(active)setLoadingTile(false)
+      }
+    },native?55:custom?145:85)
+    return()=>{active=false;clearTimeout(timer)}
+ },[tileView,area,scale,left,top,inspecting])
  function histogram(picture:HTMLImageElement|HTMLCanvasElement){
    if(proofing)return
    lastHistogram.current=performance.now()
@@ -260,20 +354,27 @@ export function Canvas({reference,proof,onSample,canvas,frame,renderScenes,vecto
    }
    if(d?.type==='warp')act('edit','移动控制点',{patch:{points:d.next}})
  }
+ // Transform the existing bitmap at its fit size. Leave the photo-space
+ // overlay and divider in screen coordinates for pin and pointer accuracy.
+ const bitmap={width:w*fit,height:h*fit,transformOrigin:'0 0',transform:'scale('+zoom+')'}
  return <><div className="stage" ref={el} style={{cursor:!picking&&(move||compare)?'grab':'crosshair'}}
    onPointerDown={down} onPointerMove={dragTo} onPointerUp={end} onPointerCancel={()=>{drag.current=null;V(null);L([])}}
-   onWheel={e=>{const r=el.current!.getBoundingClientRect();setZoom(zoom*Math.exp(-e.deltaY*.0015),e.clientX-r.left-area[0]/2,e.clientY-r.top-area[1]/2)}}
+   onWheel={scrollZoom}
    onDoubleClick={()=>{if(move&&!picking)zoom===1?setZoom(1/fit):fitAll()}}>
-   {url||quick||hasRaster?<div className="frame" style={{left,top,width,height}}>
-     <img src={url||undefined} ref={img} style={{filter,visibility:hasRaster||!url?'hidden':'visible'}} draggable={false} alt={doc.meta.name}
+   {url||quick||hasRaster||custom?<div className="frame" style={{left,top,width,height}}>
+     <img src={url||undefined} ref={img} style={{...bitmap,filter,visibility:hasRaster&&!rasterRect||!url?'hidden':'visible'}} draggable={false} alt={doc.meta.name}
        onLoad={e=>{if(!quick){setHasRaster(false);histogram(e.currentTarget)}}}/>
-     <canvas className="rtRaster" ref={raster} aria-hidden="true" style={{filter,display:hasRaster?'block':'none'}}/>
-     {tile&&<img src={tile.url} draggable={false} alt="" style={{left:tile.x*scale,top:tile.y*scale,width:tile.tw*scale,height:tile.th*scale}}/>}
+     <canvas className="rtRaster" ref={raster} aria-hidden="true" style={{...(rasterRect?
+       {left:rasterRect[0]*scale,top:rasterRect[1]*scale,width:rasterRect[2]*scale,height:rasterRect[3]*scale}:bitmap),
+       filter,display:hasRaster?'block':'none'}}/>
+     <canvas ref={detail} className="viewportTile" aria-hidden="true" style={tile?.direct?
+       {position:'absolute',left:tile.x*scale,top:tile.y*scale,width:tile.tw*scale,height:tile.th*scale}:{display:'none'}}/>
+     {tile?.url&&<img src={tile.url} draggable={false} alt="" style={{left:tile.x*scale,top:tile.y*scale,width:tile.tw*scale,height:tile.th*scale}}/>}
      {frame&&<img key={frame.token} className="agentFrame" src={'/api/live/'+id+'/'+frame.token} alt="" draggable={false}
         onError={e=>{e.currentTarget.style.display='none'}}
         style={frame.rect?{left:frame.rect[0]*scale,top:frame.rect[1]*scale,width:frame.rect[2]*scale,height:frame.rect[3]*scale}:undefined}/>}
      {compare&&before&&<>
-       <img src={before} draggable={false} alt={beforeName} style={{clipPath:'inset(0 '+(100-split)+'% 0 0)'}}/>
+       <img src={before} draggable={false} alt={beforeName} style={{...bitmap,clipPath:'inset(0 '+(100-split)+'% 0 0)'}}/>
        {tile?.original&&<img src={tile.original} alt="" style={{left:tile.x*scale,top:tile.y*scale,width:tile.tw*scale,height:tile.th*scale,
          clipPath:'inset(0 '+clamp((tile.x+tile.tw-splitX/scale)/tile.tw*100,0,100)+'% 0 0)'}}/>}
        <div className="split" style={{left:split+'%'}} role="slider" tabIndex={0} aria-valuemin={1} aria-valuemax={99}
@@ -305,9 +406,10 @@ export function Canvas({reference,proof,onSample,canvas,frame,renderScenes,vecto
    {paired&&before&&<span className="cmCanvasTag cmBefore">{beforeName}</span>}
    {reference&&<div className="cmCanvasTag">{reference==='standard'?ct('标准显影','Standard'):reference==='neutral'?ct('中性显影','Neutral'):'Unclipped'} · {ct('仅供对照','Reference only')}</div>}
    {proofing&&<div className={'cmCanvasTag'+(paired?' cmPaired':'')}>{source==='proof'?ct('软校样','Soft proof'):source==='gamut'?ct('色域警告','Gamut warning'):ct('裁切警告','Clipping')+(source==='clipping8'?' 8 bit':' 16 bit')} · {spaceNames[proof.space]||proof.profileName||'ICC'}{source==='proof'&&proof.paper?' · '+ct('纸白','Paper'):''}</div>}
-   {(busy||pending||preview||patch.develop||tile||compare||showDiff||warpDiff)&&<div className="frameStatus">{patch.develop?
+   {(busy||pending||preview||patch.develop||tile||loadingTile||compare||showDiff||warpDiff)&&<div className="frameStatus">{patch.develop?
      (filter||patch.develop.temperature!==undefined||patch.develop.green!==undefined?ct('快速预览（近似）','Approximate preview'):fastRT?ct('RT 快速预览','RT preview'):ct('松开后显影','Release to render')):
      pending?(doc.rtError?ct('显影失败','Render failed'):ct('后台显影中','Rendering in background')):
+     loadingTile&&!busy?ct('正在加载原尺寸细节','Loading full-resolution detail'):
      tr(busy?'正在处理':preview?'更新预览':compare?'拖动分界线':warpDiff?'方案差异 ×6':tile?'原尺寸采样':showDiff?'差异 ×4':'')}</div>}
  </div>
  <div className="zoomrow">
